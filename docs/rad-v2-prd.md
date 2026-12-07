@@ -78,6 +78,12 @@ R20. WHEN the end gate passes THE system SHALL open a PR whose body has the rule
      matrix, check results, spend, attempts and tamper events.
 R21. THE system SHALL append approval, run-start and gate-result events to an append-only log per spec.
 R22. THE system SHALL NOT merge a PR.
+Provenance
+R23. WHEN a run starts THE system SHALL record the adapter and the exact model in the run-start
+     event, and every gate-result event SHALL carry the same pair per attempt. IF the model cannot
+     be determined THEN the run SHALL be refused (fail closed). The default model is named
+     explicitly in config, never inherited from the CLI default. (v1 recorded the model on 0 of
+     224 attempts, which made tier questions unanswerable.)
 
 ## Edge cases   (input -> expected, each tied to a rule)
 E1.  empty or whitespace-only idea -> usage error, no files written                        (R1)
@@ -100,6 +106,8 @@ E10. spend ceiling hit mid-command -> session killed, report written, branch kep
 E20. `small` spec declares a Budget above the small default -> lint fails                   (R13)
 E21. `normal` spec declares a Budget above the hard cap -> lint fails                       (R13)
 E22. a retry after gate failure continues on the remaining budget, never a fresh one        (R13, R19)
+E23. model unresolvable (config empty, CLI reports none) -> run refused, nothing launched    (R23)
+E24. a retry or resume uses a different model -> each attempt is tagged with its own model  (R23)
 E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
 E12. checks pass but diff is empty -> gate fails                                            (R17)
 E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
@@ -121,6 +129,7 @@ C11 [R15,R18,E8]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
 C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
 C13 [R19,E11]:      node --test --test-name-pattern='\[R19\]' v2/test/
 C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
+C16 [R23,E23,E24]: node --test --test-name-pattern='\[R23\]' v2/test/
 C15 [all]:          v2/bin/rad-lint docs/rad-v2-prd.md   # this spec must pass its own lint
 
 ## Done
@@ -144,8 +153,13 @@ orchestrator and mapper agents, most commands and skills. This list is a hypothe
 
 ## Open questions
 Q1. Command name (`/rad` is a placeholder).
-Q2. Which model tiers run deliver? Freehand: weaker models still win with presets. Do we need a
-    scaffolded mode, and is the eval ("freehand vs scaffolded per tier") worth running? (supersedes #349)
+Q2. DECIDED: launch frontier-only, no scaffolded mode (Freehand: weaker models still win with presets,
+    but v1 history has no tier signal: 0 of 224 attempts recorded a model, only adapter "command").
+    PLANNED EVAL (replaces #349): same N specs on two models, compare end-gate pass rate and spend.
+    The end gate is the scorer. BASELINE to match or beat, from v1 scaffolding on one untagged
+    model: 88.4% first-attempt wave success (168/190), 97.4% eventual (185/190).
+Q9. Which model is the v2 default? Must be named in config (R23). Also verify whether v1's
+    `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
 Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the human at approval for
     `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
