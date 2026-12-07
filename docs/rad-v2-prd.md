@@ -24,7 +24,8 @@ Deletes: none
 ## Rules   (what must be true, never how)
 Spec and lint
 R1.  WHEN the human runs `/rad "<idea>"` THE system SHALL produce a spec file with sections
-     Intent, Non-goals, Scope, Rules, Edge cases, Checks, Done, without further human input.
+     Intent, Non-goals, Scope, Rules, Edge cases, Checks, Done, Assumptions (may be "none"),
+     without further human input except the single question allowed by R24.
 R2.  WHILE drafting a spec THE system SHALL NOT write any file other than the spec and the check
      files the spec lists under Checks.
 R3.  WHEN a spec is linted THE system SHALL fail unless rule IDs are unique, every rule has at
@@ -90,6 +91,17 @@ R23. WHEN a run starts THE system SHALL record the adapter and the exact model i
      explicitly in config, never inherited from the CLI default. (v1 recorded the model on 0 of
      224 attempts, which made tier questions unanswerable.)
 
+Drafting
+R24. WHEN the idea admits more than one materially different reading THE system SHALL ask the human
+     exactly one question (the one whose answer narrows the spec most) and wait; it SHALL NOT ask a
+     second question in the same invocation. Every remaining uncertainty is recorded in the spec's
+     `Assumptions` section, which the human sees at approval.
+R25. WHILE drafting THE session SHALL NOT read completed specs, event logs or reports unless the idea
+     names them (completed specs describe past intent and get mistaken for current requirements).
+R26. THE drafting phase SHALL have its own ceiling, separate from the run ceiling (provisional default
+     $2 / 15 min, no data yet, see Q5). IF it is exceeded THEN the system SHALL stop and save the
+     partial spec for the human; it SHALL NOT continue into a run.
+
 ## Edge cases   (input -> expected, each tied to a rule)
 E1.  empty or whitespace-only idea -> usage error, no files written                        (R1)
 E2.  spec missing a section -> lint fails naming the section                                (R3)
@@ -117,6 +129,12 @@ E25. session environment would inherit HOME, GH_TOKEN, SSH_AUTH_SOCK or similar 
 E26. spec declares a credential exception -> computed size is `normal`                      (R5, R14)
 E27. model runs `git push` or `gh` inside the session -> fails for lack of credentials; the
      failure alone is not a gate failure and is noted in the report                         (R14)
+E28. ambiguous idea -> exactly one question is asked, the answer is folded into the spec  (R24)
+E29. the answer is still ambiguous -> draft anyway, record the assumption, no second question (R24)
+E30. unambiguous idea -> no question is asked                                               (R24)
+E31. the human never answers -> drafting stays paused; nothing runs and nothing is spent    (R24)
+E32. the idea names a completed spec -> drafting may read that spec and no other            (R25)
+E33. draft ceiling hit -> partial spec saved, no run started                                (R26)
 E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
 E12. checks pass but diff is empty -> gate fails                                            (R17)
 E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
@@ -138,6 +156,7 @@ C11 [R15,R18,E8]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
 C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
 C13 [R19,E11]:      node --test --test-name-pattern='\[R19\]' v2/test/
 C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
+C17 [R24,R25,R26,E28,E29,E30,E31,E32,E33]: node --test --test-name-pattern='\[R24\]|\[R25\]|\[R26\]' v2/test/
 C16 [R23,E23,E24]: node --test --test-name-pattern='\[R23\]' v2/test/
 C15 [all]:          v2/bin/rad-lint docs/rad-v2-prd.md   # this spec must pass its own lint
 
@@ -167,8 +186,6 @@ Q2. DECIDED: launch frontier-only, no scaffolded mode (Freehand: weaker models s
     PLANNED EVAL (replaces #349): same N specs on two models, compare end-gate pass rate and spend.
     The end gate is the scorer. BASELINE to match or beat, from v1 scaffolding on one untagged
     model: 88.4% first-attempt wave success (168/190), 97.4% eventual (185/190).
-Q9. Which model is the v2 default? Must be named in config (R23). Also verify whether v1's
-    `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
 Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the human at approval for
     `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
@@ -190,3 +207,9 @@ Q6. Provider parity (Codex, others) at launch or later.
 Q7. Do playbooks survive as spec starters? (#231)
 Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
     draft step and runner-specific parsing), later mutation-lite. Revisit after the first five runs.
+Q9. Which model is the v2 default? Must be named in config (R23). Also verify whether v1's
+    `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
+Q10. Lint checks structure, not quality: a thin idea can yield a thin spec that passes lint with trivial
+    rules. Defenses are the human at approval (`normal`), red-first and PR review (`small`), and the
+    Assumptions section. R24's "ambiguous" is a model judgement, so its checks assert structure only
+    (question count <= 1, Assumptions present, no auto-continue). Measure via review-minutes and the Q3 A/B.
