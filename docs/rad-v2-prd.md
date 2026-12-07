@@ -34,8 +34,8 @@ R4.  IF an edge-case category (empty, missing, zero/negative, non-array) is neit
 R5.  THE system SHALL compute size from Scope. Size is `small` only if Scope is an explicit file
      list (no wildcards) of at most 5 files, none of which is a protected path, a package
      manifest or lockfile, a CI workflow, or a schema/config file, AND the spec declares no
-     deletions (`Deletes:` empty). Otherwise size is `normal`. IF the declared Size disagrees
-     THEN lint SHALL fail.
+     deletions (`Deletes:` empty) and no credential exceptions (R14). Otherwise size is
+     `normal`. IF the declared Size disagrees THEN lint SHALL fail.
 R6.  THE static lint stage (R3-R5) SHALL run without executing any check. WHEN static lint passes
      THE executing stage SHALL run each check against the pre-change tree under the credential
      limits of R14, and SHALL fail if any check exits zero, unless the check is marked
@@ -61,7 +61,12 @@ R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL te
      lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
      and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
      Changing defaults or the hard cap means editing config, a protected path, hence a `normal` spec.
-R14. WHILE a run is in progress THE session SHALL have only the credentials the spec declares.
+R14. WHILE a run is in progress THE session SHALL have no credentials: its environment is scrubbed
+     (no real HOME, no ssh agent, no gh or git credential helpers, no token variables) and git push,
+     `gh` and PR creation happen only in the harness, outside the session. A spec may declare a named
+     credential exception (e.g. a read-only registry token); doing so forces `normal` size and the
+     exception is part of the approved fingerprint. The network is open at baseline (known residual
+     risk, see Q4).
 End gate (model-free)
 R15. WHEN the session ends THE system SHALL restore frozen check files from the approved commit
      before running any check.
@@ -108,6 +113,10 @@ E21. `normal` spec declares a Budget above the hard cap -> lint fails           
 E22. a retry after gate failure continues on the remaining budget, never a fresh one        (R13, R19)
 E23. model unresolvable (config empty, CLI reports none) -> run refused, nothing launched    (R23)
 E24. a retry or resume uses a different model -> each attempt is tagged with its own model  (R23)
+E25. session environment would inherit HOME, GH_TOKEN, SSH_AUTH_SOCK or similar -> stripped (R14)
+E26. spec declares a credential exception -> computed size is `normal`                      (R5, R14)
+E27. model runs `git push` or `gh` inside the session -> fails for lack of credentials; the
+     failure alone is not a gate failure and is noted in the report                         (R14)
 E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
 E12. checks pass but diff is empty -> gate fails                                            (R17)
 E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
@@ -124,7 +133,7 @@ C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v2/test/
 C7  [R7,R8,R9,E7]:  node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]' v2/test/
 C8  [R10,R11,E18,E19]: node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
 C9  [R12,R13,E10,E20,E21,E22]: node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
-C10 [R14]:          node --test --test-name-pattern='\[R14\]' v2/test/
+C10 [R14,E25,E26,E27]: node --test --test-name-pattern='\[R14\]' v2/test/
 C11 [R15,R18,E8]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
 C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
 C13 [R19,E11]:      node --test --test-name-pattern='\[R19\]' v2/test/
@@ -164,7 +173,12 @@ Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the huma
     `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
     trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
-Q4. Credential scoping mechanism for unattended runs (#244).
+Q4. DECIDED (#244): v1 of v2 runs the session credential-free (scrubbed env, throwaway HOME); the
+    harness owns push, gh and PR creation. Sean's deliveries need no mid-session credentials.
+    DEFERRED hardening behind the same interface: an OS sandbox (container, or sandbox-exec, which
+    Apple has deprecated) for filesystem reads and network policy. RESIDUAL RISK until then: the
+    session shares the machine's filesystem and has open network, so it can read other local files and
+    send data out. Revisit before running on repos or machines holding secrets.
 Q5. STARTER VALUES SET (2026-12-07), recalibrate after the first five real runs. Basis: v1 event
     history, 36 features with usage (deliver phase only): cost p50 $1.07 / p95 $2.91 / max $3.07;
     1-wave p75 $0.62 and 2.1 min; 2+ wave p95 72 min, max 97 min; features needing a retry cost a
