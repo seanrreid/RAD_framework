@@ -18,6 +18,7 @@ Non-goals:
 
 Scope: v2/**, .claude/commands/rad.md, docs/rad-v2-*.md
 Deletes: none
+Frozen: v2/test/**
 # `v2/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
 # scripts/) are NOT edited until the switchover plan, which is its own approved spec.
 
@@ -26,14 +27,14 @@ Spec and lint
 R1.  WHEN the human runs `/rad "<idea>"` THE system SHALL produce a spec file with sections
      Intent, Non-goals, Scope, Rules, Edge cases, Checks, Done, Assumptions (may be "none"),
      without further human input except the single question allowed by R24.
-R2.  WHILE drafting a spec THE system SHALL NOT write any file other than the spec and the check
-     files the spec lists under Checks.
+R2.  WHILE drafting a spec THE system SHALL NOT write any file other than the spec and the files
+     matched by its `Frozen:` list.
 R3.  WHEN a spec is linted THE system SHALL fail unless rule IDs are unique, every rule has at
      least one check, and every check cites at least one existing rule.
 R4.  IF an edge-case category (empty, missing, zero/negative, non-array) is neither covered nor
      marked `N/A: <reason>` THEN lint SHALL fail naming the category.
 R5.  THE system SHALL compute size from Scope. Size is `small` only if Scope is an explicit file
-     list (no wildcards) of at most 5 files, none of which is a protected path, a package
+     list (no wildcards) of at most 5 files (Frozen files not counted), none of which is a protected path, a package
      manifest or lockfile, a CI workflow, or a schema/config file, AND the spec declares no
      deletions (`Deletes:` empty) and no credential exceptions (R14). Otherwise size is
      `normal`. IF the declared Size disagrees THEN lint SHALL fail.
@@ -42,11 +43,22 @@ R6.  THE static lint stage (R3-R5) SHALL run without executing any check. WHEN s
      limits of R14, and SHALL fail if any check exits zero, unless the check is marked
      `Baseline: green` with a reason (characterization checks for refactors). Any non-zero exit
      counts as red (known limitation, see Q8).
+R29. THE spec SHALL declare a `Frozen:` list (paths or globs) covering every file a check needs: test
+     files, helpers and fixtures. IF a check command names a path not covered by `Frozen:` THEN lint
+     SHALL fail. Implementation code that the tests import is not frozen.
 Approval
 R7.  WHEN size is `normal` THE system SHALL NOT start a run until an approval event exists whose
-     fingerprint equals the hash of Scope, Budget, Rules, Edge cases, Checks and the frozen check files.
+     fingerprint equals the hash of Scope, Budget, Rules, Edge cases, Checks, Frozen and the contents
+     of the Frozen files.
 R8.  WHEN size is `small` THE system SHALL start the run without an approval event.
-R9.  IF the spec or any frozen check file changes after approval THEN the approval SHALL be invalid.
+R9.  IF the spec or any Frozen file changes after approval THEN the approval SHALL be invalid.
+R27. THE system SHALL NOT start a run, of any size, unless the spec passes both lint stages
+     (R3-R6, R29).
+R28. WHEN a run starts THE system SHALL record a run snapshot in the run-start event, for both sizes:
+     the commit holding the spec and the Frozen files, and the fingerprint of Scope, Budget, Rules,
+     Edge cases, Checks, Frozen and the Frozen files' contents. For `normal`, the snapshot fingerprint
+     SHALL equal the approved fingerprint (R7). The snapshot, not the approval, is the baseline for
+     R15, R17 and R18.
 Run
 R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh branch with a
      tool allowlist of exactly: bash, file read, file edit/write (`rad meter` is a bash command).
@@ -62,20 +74,24 @@ R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL te
      lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
      and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
      Changing defaults or the hard cap means editing config, a protected path, hence a `normal` spec.
-R14. WHILE a run is in progress THE session SHALL have no credentials: its environment is scrubbed
-     (no real HOME, no ssh agent, no gh or git credential helpers, no token variables) and git push,
-     `gh` and PR creation happen only in the harness, outside the session. A spec may declare a named
-     credential exception (e.g. a read-only registry token); doing so forces `normal` size and the
-     exception is part of the approved fingerprint. The network is open at baseline (known residual
-     risk, see Q4).
+R14. WHILE any step executes repository code (the model session, the executing lint stage of R6, and
+     every check run at the end gate) THE system SHALL run it with no credentials: scrubbed
+     environment (no real HOME, no ssh agent, no gh or git credential helpers, no token variables).
+     Git push, `gh` and PR creation happen only in a separate delivery step that runs after the gate
+     passes and never executes repository code. A spec may declare a named credential exception
+     (e.g. a read-only registry token); doing so forces `normal` size and the exception is part of the
+     approved fingerprint. The network is open at baseline (known residual risk, see Q4).
 End gate (model-free)
-R15. WHEN the session ends THE system SHALL restore frozen check files from the approved commit
-     before running any check.
-R16. WHEN the end gate runs THE system SHALL run every frozen check once and fail if any exits non-zero.
-R17. THE end gate SHALL fail if any changed file is outside Scope, any file is deleted that is
-     not in the spec's `Deletes:` list, or the diff is empty.
-R18. IF a frozen file differed from the approved version at session end THEN the system SHALL
-     record a tamper event and include it in the PR body (visibility, not blocking).
+R15. WHEN the session ends THE system SHALL restore every modified or deleted Frozen file from the
+     run snapshot (R28) before running any check.
+R16. WHEN the end gate runs THE system SHALL run every check once, in the scrubbed environment of
+     R14, and fail if any exits non-zero.
+R17. THE end gate SHALL diff against the run snapshot (R28), excluding the spec and Frozen files, and
+     SHALL fail if any changed file is outside Scope, any file is deleted that is not in the spec's
+     `Deletes:` list, or the diff is empty.
+R18. IF by session end a Frozen file was modified or deleted, or a file was added inside the Frozen
+     tree, THEN the system SHALL record a tamper event and include it in the PR body (visibility,
+     not blocking).
 R19. IF the end gate fails AND retries remain (default 2) AND budget remains THEN the system SHALL
      feed the failing output to the same session and re-run the gate; OTHERWISE stop with a
      report, keep the branch, open no PR.
@@ -117,7 +133,7 @@ E17. a check that crashes pre-change (e.g. missing import) -> counts as red     
 E18. runtime prompt is 251 words, or contains a banned phrase -> test fails                 (R11)
 E19. session requests a tool outside the allowlist -> denied, not silently granted          (R10)
 E7.  approval exists for an older fingerprint -> run refused                                (R7, R9)
-E8.  model edits or deletes a frozen test -> restored before gate, tamper event recorded    (R15, R18)
+E8.  model edits or deletes a Frozen test or helper -> restored before gate, tamper event recorded (R15, R18)
 E9.  model adds tests outside the frozen set -> allowed, reported, not required             (R16)
 E10. spend ceiling hit mid-command -> session killed, report written, branch kept, no PR    (R13)
 E20. `small` spec declares a Budget above the small default -> lint fails                   (R13)
@@ -135,24 +151,30 @@ E30. unambiguous idea -> no question is asked                                   
 E31. the human never answers -> drafting stays paused; nothing runs and nothing is spent    (R24)
 E32. the idea names a completed spec -> drafting may read that spec and no other            (R25)
 E33. draft ceiling hit -> partial spec saved, no run started                                (R26)
+E34. a check run at the end gate would inherit HOME, GH_TOKEN, SSH_AUTH_SOCK or similar -> stripped,
+     so implementation code the tests import cannot reach credentials                       (R14)
+E35. a `small` spec that fails lint -> run refused, nothing launched                        (R27)
+E36. a `small` run -> the gate restores Frozen files from the run snapshot, no approval needed (R15, R28)
+E37. a check command names a path outside `Frozen:` -> lint fails                           (R29)
+E38. model adds a helper file inside the Frozen tree -> allowed, reported as a tamper event (R18)
 E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
 E12. checks pass but diff is empty -> gate fails                                            (R17)
 E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
 N/A: non-array input - specs are markdown parsed into sections, not JSON arrays.
 
-## Checks   (frozen at approval; the model may add tests, never edit or delete these)
+## Checks   (frozen at the run snapshot; the model may add tests, never edit or delete Frozen files)
 Test titles carry rule/edge tags, e.g. `test('[R3][E3] lint rejects duplicate rule IDs', ...)`.
 C1  [R1,E1]:        node --test --test-name-pattern='\[R1\]' v2/test/
 C2  [R2]:           node --test --test-name-pattern='\[R2\]' v2/test/
-C3  [R3,E2,E3]:     node --test --test-name-pattern='\[R3\]' v2/test/
+C3  [R3,R29,E2,E3,E37]: node --test --test-name-pattern='\[R3\]|\[R29\]' v2/test/
 C4  [R4]:           node --test --test-name-pattern='\[R4\]' v2/test/
 C5  [R5,E4,E5,E14]: node --test --test-name-pattern='\[R5\]' v2/test/
 C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v2/test/
-C7  [R7,R8,R9,E7]:  node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]' v2/test/
+C7  [R7,R8,R9,R27,R28,E7,E35,E36]: node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]|\[R27\]|\[R28\]' v2/test/
 C8  [R10,R11,E18,E19]: node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
 C9  [R12,R13,E10,E20,E21,E22]: node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
-C10 [R14,E25,E26,E27]: node --test --test-name-pattern='\[R14\]' v2/test/
-C11 [R15,R18,E8]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
+C10 [R14,E25,E26,E27,E34]: node --test --test-name-pattern='\[R14\]' v2/test/
+C11 [R15,R18,E8,E38]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
 C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
 C13 [R19,E11]:      node --test --test-name-pattern='\[R19\]' v2/test/
 C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
@@ -164,9 +186,9 @@ C15 [all]:          v2/bin/rad-lint docs/rad-v2-prd.md   # this spec must pass i
 All checks pass. Scope clean. No frozen file modified. This PRD lints clean under v2's own lint.
 
 ## Build order   (each step is independently useful; first two work on v1 output today)
-M1. Spec format + lint (R3-R6). Pure functions, test-first. Dogfood: lint this file.
+M1. Spec format + lint (R3-R6, R29). Pure functions, test-first. Dogfood: lint this file.
 M2. End gate as a standalone command (R15-R18), runnable against any branch, including v1 deliveries.
-M3. Approval + fingerprint, ported minimally from harness/events.js (R7-R9, R21).
+M3. Approval, run snapshot + fingerprint, ported minimally from harness/events.js (R7-R9, R21, R27, R28).
 M4. Runner: prompt, meter, ceilings, retry loop, credential scoping (R10-R14, R19).
 M5. `/rad` command, draft step, PR body (R1, R2, R20, R22). First cold run: v2 builds something
     not yet built, from a one-line idea, on a normal-size spec.
