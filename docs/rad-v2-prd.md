@@ -17,6 +17,7 @@ Non-goals:
 - Strip-in-place of the old harness. v2 is built beside it and switched over whole.
 
 Scope: v2/**, .claude/commands/rad.md, docs/rad-v2-*.md
+Deletes: none
 # `v2/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
 # scripts/) are NOT edited until the switchover plan, which is its own approved spec.
 
@@ -24,16 +25,22 @@ Scope: v2/**, .claude/commands/rad.md, docs/rad-v2-*.md
 Spec and lint
 R1.  WHEN the human runs `/rad "<idea>"` THE system SHALL produce a spec file with sections
      Intent, Non-goals, Scope, Rules, Edge cases, Checks, Done, without further human input.
-R2.  WHILE drafting a spec THE system SHALL NOT write any file other than the spec itself.
+R2.  WHILE drafting a spec THE system SHALL NOT write any file other than the spec and the check
+     files the spec lists under Checks.
 R3.  WHEN a spec is linted THE system SHALL fail unless rule IDs are unique, every rule has at
      least one check, and every check cites at least one existing rule.
 R4.  IF an edge-case category (empty, missing, zero/negative, non-array) is neither covered nor
      marked `N/A: <reason>` THEN lint SHALL fail naming the category.
-R5.  THE system SHALL compute size from Scope: `normal` if any glob matches a protected path,
-     the scope exceeds 5 files, or it touches schema or config; otherwise `small`. IF the
-     declared Size disagrees THEN lint SHALL fail.
-R6.  IF a check does not fail against the pre-change tree THEN lint SHALL fail, unless the
-     check is marked `Baseline: green` with a reason (characterization checks for refactors).
+R5.  THE system SHALL compute size from Scope. Size is `small` only if Scope is an explicit file
+     list (no wildcards) of at most 5 files, none of which is a protected path, a package
+     manifest or lockfile, a CI workflow, or a schema/config file, AND the spec declares no
+     deletions (`Deletes:` empty). Otherwise size is `normal`. IF the declared Size disagrees
+     THEN lint SHALL fail.
+R6.  THE static lint stage (R3-R5) SHALL run without executing any check. WHEN static lint passes
+     THE executing stage SHALL run each check against the pre-change tree under the credential
+     limits of R14, and SHALL fail if any check exits zero, unless the check is marked
+     `Baseline: green` with a reason (characterization checks for refactors). Any non-zero exit
+     counts as red (known limitation, see Q8).
 Approval
 R7.  WHEN size is `normal` THE system SHALL NOT start a run until an approval event exists whose
      fingerprint equals the hash of Scope, Rules, Edge cases, Checks and the frozen check files.
@@ -52,7 +59,8 @@ End gate (model-free)
 R15. WHEN the session ends THE system SHALL restore frozen check files from the approved commit
      before running any check.
 R16. WHEN the end gate runs THE system SHALL run every frozen check once and fail if any exits non-zero.
-R17. THE end gate SHALL fail if any changed file is outside Scope or the diff is empty.
+R17. THE end gate SHALL fail if any changed file is outside Scope, any file is deleted that is
+     not in the spec's `Deletes:` list, or the diff is empty.
 R18. IF a frozen file differed from the approved version at session end THEN the system SHALL
      record a tamper event and include it in the PR body (visibility, not blocking).
 R19. IF the end gate fails AND retries remain (default 2) AND budget remains THEN the system SHALL
@@ -69,8 +77,13 @@ E1.  empty or whitespace-only idea -> usage error, no files written             
 E2.  spec missing a section -> lint fails naming the section                                (R3)
 E3.  zero rules, or duplicate rule IDs, or a check citing a nonexistent rule -> lint fails  (R3)
 E4.  empty Scope -> lint fails                                                              (R5)
-E5.  declared `small` but a glob hits a protected path -> lint fails                        (R5)
+E5.  declared `small` but Scope has a wildcard, more than 5 files, or any protected path,
+     package manifest/lockfile, CI workflow or schema/config file -> lint fails             (R5)
+E14. spec declares any deletion -> computed size is `normal`                                (R5)
+E15. run deletes a file not in `Deletes:` -> end gate fails, even if all checks pass        (R17)
 E6.  a new-behavior check that already passes pre-change -> lint fails                      (R6)
+E16. static lint fails -> no check is executed                                              (R6)
+E17. a check that crashes pre-change (e.g. missing import) -> counts as red                 (R6)
 E7.  approval exists for an older fingerprint -> run refused                                (R7, R9)
 E8.  model edits or deletes a frozen test -> restored before gate, tamper event recorded    (R15, R18)
 E9.  model adds tests outside the frozen set -> allowed, reported, not required             (R16)
@@ -86,14 +99,14 @@ C1  [R1,E1]:        node --test --test-name-pattern='\[R1\]' v2/test/
 C2  [R2]:           node --test --test-name-pattern='\[R2\]' v2/test/
 C3  [R3,E2,E3]:     node --test --test-name-pattern='\[R3\]' v2/test/
 C4  [R4]:           node --test --test-name-pattern='\[R4\]' v2/test/
-C5  [R5,E4,E5]:     node --test --test-name-pattern='\[R5\]' v2/test/
-C6  [R6,E6]:        node --test --test-name-pattern='\[R6\]' v2/test/
+C5  [R5,E4,E5,E14]: node --test --test-name-pattern='\[R5\]' v2/test/
+C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v2/test/
 C7  [R7,R8,R9,E7]:  node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]' v2/test/
 C8  [R10,R11]:      node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
 C9  [R12,R13,E10]:  node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
 C10 [R14]:          node --test --test-name-pattern='\[R14\]' v2/test/
 C11 [R15,R18,E8]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
-C12 [R16,R17,E9,E12,E13]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
+C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
 C13 [R19,E11]:      node --test --test-name-pattern='\[R19\]' v2/test/
 C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
 C15 [all]:          v2/bin/rad-lint docs/rad-v2-prd.md   # this spec must pass its own lint
@@ -121,9 +134,13 @@ orchestrator and mapper agents, most commands and skills. This list is a hypothe
 Q1. Command name (`/rad` is a placeholder).
 Q2. Which model tiers run deliver? Freehand: weaker models still win with presets. Do we need a
     scaffolded mode, and is the eval ("freehand vs scaffolded per tier") worth running? (supersedes #349)
-Q3. Who drafts the checks so the model isn't grading its own homework? Current answer: drafted in the
-    spec phase and shown to the human at approval; open whether a separate session drafts them.
+Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the human at approval for
+    `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
+    check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
+    trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
 Q4. Credential scoping mechanism for unattended runs (#244).
 Q5. Retry default (2) and budget ceilings: calibrate on the first five real runs.
 Q6. Provider parity (Codex, others) at launch or later.
-Q7. Do playbooks survive as spec starters? (#231, #344)
+Q7. Do playbooks survive as spec starters? (#231)
+Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
+    draft step and runner-specific parsing), later mutation-lite. Revisit after the first five runs.
