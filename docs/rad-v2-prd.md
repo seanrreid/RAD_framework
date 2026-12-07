@@ -1,0 +1,262 @@
+# RAD v2 (working name; the old acronym is a backronym and may go)
+Size: normal   # computed: Scope uses a wildcard (v2/**), so R5 gives normal
+
+Intent: The maintainer wants an agent-delivery workflow where the human types one command, reviews a
+spec, reviews a PR, and nothing else. RAD v1 steers the model with waves, per-wave gates,
+sub-agents and 13 commands; strong models one-shot the same change with far fewer human
+calls (Freehand, arXiv 2612.02442). v2 moves RAD's determinism out of the process and into
+the spec: rules, edge cases and frozen checks are approved up front, one model session runs
+free against them, and a model-free end gate decides done. "Good" = a typical change costs
+the human two touchpoints and under ~10 minutes of attention, with an audit trail intact.
+
+Non-goals:
+- Waves, plan documents, per-wave gates, sub-agents, wave hooks. Rejected as nostalgia.
+- Auto-approval of normal-size changes. Only `small` skips approval, and size is computed.
+- Auto-merge. The human merges.
+- Epics, playbooks, insights dashboards. Not in v1 of v2; revisit after the first cold run.
+- Strip-in-place of the old harness. v2 is built beside it and switched over whole.
+
+Scope: v2/**, .claude/commands/rad.md, docs/rad-v2-*.md
+Deletes: none
+Frozen: v2/test/**
+Budget: default   # absent or `default` means the size default (R13)
+# `v2/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
+# scripts/) are NOT edited until the switchover plan, which is its own approved spec.
+# `.claude/commands/rad.md` is hand-written and unmarked during the build (not a generated file, so
+# generated-drift ignores it); the switchover spec moves it to `.rad/skills/rad/SKILL.md` and regenerates.
+
+## Rules   (what must be true, never how)
+Spec and lint
+R1.  WHEN the human runs `/rad "<idea>"` THE system SHALL produce a spec file with sections
+     Intent, Non-goals, Scope, Rules, Edge cases, Checks, Done, Assumptions (may be "none"),
+     without further human input except the single question allowed by R24.
+R2.  WHILE drafting a spec THE system SHALL NOT write any file other than the spec and the files
+     matched by its `Frozen:` list.
+R3.  WHEN a spec is linted THE system SHALL fail unless rule IDs are unique, every rule has at
+     least one check, and every check cites at least one existing rule.
+R4.  Edge cases MAY carry a category tag: {empty}, {missing}, {zero}, {non-array}. IF a category has
+     no tagged edge case and no `N/A {category}: <reason>` line THEN lint SHALL fail naming it.
+R5.  THE system SHALL compute size from Scope. Size is `small` only if Scope is an explicit file
+     list (no wildcards) of at most 5 files (Frozen files not counted), none of which is a protected path, a package
+     manifest or lockfile, a CI workflow, or a schema/config file, AND the spec declares no
+     deletions (`Deletes:` empty) and no credential exceptions (R14). Otherwise size is
+     `normal`. IF the declared Size disagrees THEN lint SHALL fail.
+R6.  THE static lint stage (R3-R5) SHALL run without executing any check. WHEN static lint passes
+     THE executing stage SHALL run each check against the pre-change tree under the credential
+     limits of R14, and SHALL fail if any check exits zero, unless the check is marked
+     `Baseline: green` with a reason (characterization checks for refactors). Any non-zero exit
+     counts as red (known limitation, see Q8).
+R29. THE spec SHALL declare a `Frozen:` list (paths or globs) covering every file a check needs: test
+     files, helpers and fixtures. IF a check command names a path not covered by `Frozen:` THEN lint
+     SHALL fail. Implementation code that the tests import is not frozen.
+Approval
+R7.  WHEN size is `normal` THE system SHALL NOT start a run until an approval event exists whose
+     fingerprint equals the hash of Scope, Budget, Rules, Edge cases, Checks, Frozen and the contents
+     of the Frozen files.
+R8.  WHEN size is `small` THE system SHALL start the run without an approval event.
+R9.  IF the spec or any Frozen file changes after approval THEN the approval SHALL be invalid.
+R27. THE system SHALL NOT start a run, of any size, unless the spec passes both lint stages
+     (R3-R6, R29).
+R28. WHEN a run starts THE system SHALL record a run snapshot in the run-start event, for both sizes:
+     the commit holding the spec and the Frozen files, and the fingerprint of Scope, Budget, Rules,
+     Edge cases, Checks, Frozen and the Frozen files' contents. For `normal`, the snapshot fingerprint
+     SHALL equal the approved fingerprint (R7). The snapshot, not the approval, is the baseline for
+     R15, R17 and R18.
+Run
+R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh branch with a
+     tool allowlist of exactly: bash, file read, file edit/write (`rad meter` and `rad blocked` are bash commands).
+     No sub-agents, hooks, todo or plan tools, or web tools. The line: a tool that imposes a
+     process is out; a tool that only does work is in.
+R11. THE runtime prompt SHALL describe the runtime only (tools, paths, meter), SHALL be at most 250
+     words, and SHALL contain none of the banned workflow phrases (list kept in one file; heuristic).
+     The prompt is a single version-controlled file; any edit to it is a `normal`-size spec.
+R12. WHEN `rad meter` is invoked THE system SHALL print elapsed time, spend, and remaining budget.
+R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL terminate the session
+     and stop with a report, keeping the branch; no PR is opened. The ceiling is per run (retries
+     share it). Defaults come from config by size: small $2 / 10 min, normal $10 / 90 min. A spec may
+     lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
+     and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
+     Changing defaults or the hard cap means editing config, a protected path, hence a `normal` spec.
+     An absent `Budget:` means the size default. Wall-clock is enforced exactly; spend is read from the
+     adapter's per-turn usage report, so a ceiling may be overshot by at most one turn. IF the adapter
+     reports no per-turn spend THEN the run SHALL be refused unless config explicitly selects
+     time-only enforcement, which is recorded in the run-start event.
+R14. WHILE any step executes repository code (the model session, the executing lint stage of R6, and
+     every check run at the end gate) THE system SHALL run it with no credentials: scrubbed
+     environment (no real HOME, no ssh agent, no gh or git credential helpers, no token variables).
+     Git push, `gh` and PR creation happen only in a separate delivery step that runs after the gate
+     passes and never executes repository code. A spec may declare a named credential exception
+     (e.g. a read-only registry token); doing so forces `normal` size and the exception is part of the
+     approved fingerprint. The network is open at baseline (known residual risk, see Q4).
+R30. THE session SHALL have a `rad blocked "<reason>"` command that ends the run at once: it records a
+     blocked event with the reason, writes a report, keeps the branch, opens no PR, and consumes no
+     retry. It is the sanctioned exit for a spec the session finds wrong or infeasible.
+End gate (model-free)
+R15. WHEN the session ends THE system SHALL restore every modified or deleted Frozen file from the
+     run snapshot (R28) before running any check.
+R16. WHEN the end gate runs THE system SHALL run every check once, in the scrubbed environment of
+     R14, and fail if any exits non-zero.
+R17. THE end gate SHALL diff against the run snapshot (R28), excluding the spec and Frozen files, and
+     SHALL fail if any changed file is outside Scope, any file is deleted that is not in the spec's
+     `Deletes:` list, or the diff is empty.
+R18. IF by session end a Frozen file was modified or deleted, or a file was added inside the Frozen
+     tree, THEN the system SHALL record a tamper event and include it in the PR body (visibility,
+     not blocking).
+R19. IF the end gate fails AND retries remain (default 2) AND budget remains THEN the system SHALL
+     feed the failing output to the same session and re-run the gate; OTHERWISE stop with a
+     report, keep the branch, open no PR.
+Delivery
+R20. WHEN the end gate passes THE system SHALL open a PR whose body has the rule-to-check trace
+     matrix, check results, spend, attempts and tamper events.
+R21. THE system SHALL append approval, run-start and gate-result events to an append-only log per spec.
+R22. THE system SHALL NOT merge a PR.
+Provenance
+R23. WHEN a run starts THE system SHALL record the adapter and the exact model in the run-start
+     event, and every gate-result event SHALL carry the same pair per attempt. IF the model cannot
+     be determined THEN the run SHALL be refused (fail closed). The default model is named
+     explicitly in config, never inherited from the CLI default. (v1 recorded the model on 0 of
+     224 attempts, which made tier questions unanswerable.)
+
+Drafting
+R24. WHEN the idea admits more than one materially different reading THE system SHALL ask the human
+     exactly one question (the one whose answer narrows the spec most) and wait; it SHALL NOT ask a
+     second question in the same invocation. Every remaining uncertainty is recorded in the spec's
+     `Assumptions` section, which the human sees at approval.
+R25. WHILE drafting THE session SHALL NOT read completed specs, event logs or reports unless the idea
+     names them (completed specs describe past intent and get mistaken for current requirements).
+R26. THE drafting phase SHALL have its own ceiling, separate from the run ceiling (provisional default
+     $2 / 15 min, no data yet, see Q5). IF it is exceeded THEN the system SHALL stop and save the
+     partial spec for the human; it SHALL NOT continue into a run.
+R31. WHILE drafting THE session SHALL have a tool allowlist of exactly: file read, file search, and
+     file write limited to the paths R2 permits. No bash, web, sub-agent or plan tools, and no
+     credentials.
+
+## Edge cases   (input -> expected, each tied to a rule)
+E1.  {empty} empty or whitespace-only idea -> usage error, no files written                        (R1)
+E2.  {missing} spec missing a section -> lint fails naming the section                                (R3)
+E3.  {zero} zero rules, or duplicate rule IDs, or a check citing a nonexistent rule -> lint fails  (R3)
+E4.  {empty} empty Scope -> lint fails                                                              (R5)
+E5.  declared `small` but Scope has a wildcard, more than 5 files, or any protected path,
+     package manifest/lockfile, CI workflow or schema/config file -> lint fails             (R5)
+E6.  a new-behavior check that already passes pre-change -> lint fails                      (R6)
+E7.  approval exists for an older fingerprint -> run refused                                (R7, R9)
+E8.  model edits or deletes a Frozen test or helper -> restored before gate, tamper event recorded (R15, R18)
+E9.  model adds tests outside the frozen set -> allowed, reported, not required             (R16)
+E10. spend ceiling hit mid-command -> session killed, report written, branch kept, no PR    (R13)
+E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
+E12. checks pass but diff is empty -> gate fails                                            (R17)
+E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
+E14. spec declares any deletion -> computed size is `normal`                                (R5)
+E15. run deletes a file not in `Deletes:` -> end gate fails, even if all checks pass        (R17)
+E16. static lint fails -> no check is executed                                              (R6)
+E17. a check that crashes pre-change (e.g. missing import) -> counts as red                 (R6)
+E18. runtime prompt is 251 words, or contains a banned phrase -> test fails                 (R11)
+E19. session requests a tool outside the allowlist -> denied, not silently granted          (R10)
+E20. `small` spec declares a Budget above the small default -> lint fails                   (R13)
+E21. `normal` spec declares a Budget above the hard cap -> lint fails                       (R13)
+E22. a retry after gate failure continues on the remaining budget, never a fresh one        (R13, R19)
+E23. model unresolvable (config empty, CLI reports none) -> run refused, nothing launched    (R23)
+E24. a retry or resume uses a different model -> each attempt is tagged with its own model  (R23)
+E25. session environment would inherit HOME, GH_TOKEN, SSH_AUTH_SOCK or similar -> stripped (R14)
+E26. spec declares a credential exception -> computed size is `normal`                      (R5, R14)
+E27. model runs `git push` or `gh` inside the session -> fails for lack of credentials; the
+     failure alone is not a gate failure and is noted in the report                         (R14)
+E28. ambiguous idea -> exactly one question is asked, the answer is folded into the spec  (R24)
+E29. the answer is still ambiguous -> draft anyway, record the assumption, no second question (R24)
+E30. unambiguous idea -> no question is asked                                               (R24)
+E31. the human never answers -> drafting stays paused; nothing runs and nothing is spent    (R24)
+E32. the idea names a completed spec -> drafting may read that spec and no other            (R25)
+E33. draft ceiling hit -> partial spec saved, no run started                                (R26)
+E34. a check run at the end gate would inherit HOME, GH_TOKEN, SSH_AUTH_SOCK or similar -> stripped,
+     so implementation code the tests import cannot reach credentials                       (R14)
+E35. a `small` spec that fails lint -> run refused, nothing launched                        (R27)
+E36. a `small` run -> the gate restores Frozen files from the run snapshot, no approval needed (R15, R28)
+E37. a check command names a path outside `Frozen:` -> lint fails                           (R29)
+E38. model adds a helper file inside the Frozen tree -> allowed, reported as a tamper event (R18)
+E39. a category has no tagged edge case and no `N/A {category}` line -> lint fails naming it (R4)
+E40. the adapter overshoots the dollar ceiling within one turn -> tolerated; no further turn starts (R13)
+E41. the adapter reports no per-turn spend -> run refused, unless config selects time-only
+     enforcement, which is recorded in the run-start event                                  (R13)
+E42. the session calls `rad blocked` -> run ends, blocked event with reason, report, branch kept, no PR (R30)
+E43. `rad blocked` after a failed gate attempt -> no further retry is consumed or started   (R19, R30)
+E44. drafting requests bash, web or any tool outside its allowlist -> denied                (R31)
+N/A {non-array}: specs are markdown parsed into sections, not JSON arrays.
+
+## Checks   (frozen at the run snapshot; the model may add tests, never edit or delete Frozen files)
+Test titles carry rule/edge tags, e.g. `test('[R3][E3] lint rejects duplicate rule IDs', ...)`.
+C1  [R1,E1]:        node --test --test-name-pattern='\[R1\]' v2/test/
+C2  [R2]:           node --test --test-name-pattern='\[R2\]' v2/test/
+C3  [R3,R29,E2,E3,E37]: node --test --test-name-pattern='\[R3\]|\[R29\]' v2/test/
+C4  [R4,E39]:       node --test --test-name-pattern='\[R4\]' v2/test/
+C5  [R5,E4,E5,E14]: node --test --test-name-pattern='\[R5\]' v2/test/
+C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v2/test/
+C7  [R7,R8,R9,R27,R28,E7,E35,E36]: node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]|\[R27\]|\[R28\]' v2/test/
+C8  [R10,R11,E18,E19]: node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
+C9  [R12,R13,E10,E20,E21,E22,E40,E41]: node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
+C10 [R14,E25,E26,E27,E34]: node --test --test-name-pattern='\[R14\]' v2/test/
+C11 [R15,R18,E8,E38]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
+C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
+C13 [R19,R30,E11,E42,E43]: node --test --test-name-pattern='\[R19\]|\[R30\]' v2/test/
+C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
+C15 [R3,R4,R5,R29]: v2/bin/rad-lint docs/rad-v2-prd.md   # this spec must pass its own lint
+C16 [R23,E23,E24]: node --test --test-name-pattern='\[R23\]' v2/test/
+C17 [R24,R25,R26,R31,E28,E29,E30,E31,E32,E33,E44]: node --test --test-name-pattern='\[R24\]|\[R25\]|\[R26\]|\[R31\]' v2/test/
+
+## Done
+All checks pass. Scope clean. No frozen file modified. This PRD lints clean under v2's own lint.
+
+## Build order   (each step is independently useful; first two work on v1 output today)
+M1. Spec format + lint (R3-R6, R29) plus the scrubbed-environment helper (R14) that the executing
+    stage needs. Mostly pure functions, test-first. Dogfood: lint this file.
+M2. End gate as a standalone command (R15-R18), runnable against any branch, including v1 deliveries.
+M3. Approval, run snapshot + fingerprint, ported minimally from harness/events.js (R7-R9, R21, R27, R28).
+M4. Runner: starts with a spike (is per-turn spend observable in a headless session? see Q11), then
+    prompt, meter, blocked exit, ceilings, retry loop; reuses M1's scrubbed env (R10-R14, R19, R30).
+M5. `/rad` command, draft step, PR body (R1, R2, R20, R22, R24-R26, R31). First cold run: v2 builds something
+    not yet built, from a one-line idea, on a normal-size spec.
+Then: switchover spec (protected paths; normal size) deletes v1 and renames v2/.
+
+## Technical notes
+Node with node:test and no new dependencies (AGENTS.md: never assume a library). Plain git and
+`gh`. Headless model session (v1 already proves headless deliver works anywhere). Keep from v1:
+approval event + fingerprint, check-scope matcher, PR-body generator, provenance, config.
+Audit for deletion at switchover: waves/plan-tasks/plan-status, stop matrix, hook runner,
+orchestrator and mapper agents, most commands and skills. This list is a hypothesis, not read in full.
+
+## Open questions
+Q1. Command name (`/rad` is a placeholder).
+Q2. DECIDED: launch frontier-only, no scaffolded mode (Freehand: weaker models still win with presets,
+    but v1 history has no tier signal: 0 of 224 attempts recorded a model, only adapter "command").
+    PLANNED EVAL (replaces #349): same N specs on two models, compare end-gate pass rate and spend.
+    The end gate is the scorer. BASELINE to match or beat, from v1 scaffolding on one untagged
+    model: 88.4% first-attempt wave success (168/190), 97.4% eventual (185/190).
+Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the human at approval for
+    `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
+    check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
+    trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
+Q4. DECIDED (#244): v1 of v2 runs the session credential-free (scrubbed env, throwaway HOME); the
+    harness owns push, gh and PR creation. The maintainer's deliveries need no mid-session credentials.
+    DEFERRED hardening behind the same interface: an OS sandbox (container, or sandbox-exec, which
+    Apple has deprecated) for filesystem reads and network policy. RESIDUAL RISK until then: the
+    session shares the machine's filesystem and has open network, so it can read other local files and
+    send data out. Revisit before running on repos or machines holding secrets.
+Q5. STARTER VALUES SET (2026-12-07), recalibrate after the first five real runs. Basis: v1 event
+    history, 36 features with usage (deliver phase only): cost p50 $1.07 / p95 $2.91 / max $3.07;
+    1-wave p75 $0.62 and 2.1 min; 2+ wave p95 72 min, max 97 min; features needing a retry cost a
+    median $2.17 vs $0.67 without; failed attempts are 21.6% of spend. Ceilings are runaway detectors
+    at ~3x the worst observed in class. NO DATA YET for the draft phase (research and spec drafting
+    were not metered in v1): R1 needs its own ceiling once measured. Retry default stays 2.
+    Record spend, minutes and attempts per run from run one so recalibration is a query, not a project.
+Q6. Provider parity (Codex, others) at launch or later.
+Q7. Do playbooks survive as spec starters? (#231)
+Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
+    draft step and runner-specific parsing), later mutation-lite. Revisit after the first five runs.
+Q9. Which model is the v2 default? Must be named in config (R23). Also verify whether v1's
+    `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
+Q10. Lint checks structure, not quality: a thin idea can yield a thin spec that passes lint with trivial
+    rules. Defenses are the human at approval (`normal`), red-first and PR review (`small`), and the
+    Assumptions section. R24's "ambiguous" is a model judgement, so its checks assert structure only
+    (question count <= 1, Assumptions present, no auto-continue). Measure via review-minutes and the Q3 A/B.
+Q11. Spend observability: v1 recorded cost per attempt after the fact. The M4 spike must show per-turn
+    spend is available in a headless session; otherwise R13 falls back to explicit, recorded time-only
+    enforcement, or the ceiling design changes.
