@@ -43,17 +43,24 @@ R6.  THE static lint stage (R3-R5) SHALL run without executing any check. WHEN s
      counts as red (known limitation, see Q8).
 Approval
 R7.  WHEN size is `normal` THE system SHALL NOT start a run until an approval event exists whose
-     fingerprint equals the hash of Scope, Rules, Edge cases, Checks and the frozen check files.
+     fingerprint equals the hash of Scope, Budget, Rules, Edge cases, Checks and the frozen check files.
 R8.  WHEN size is `small` THE system SHALL start the run without an approval event.
 R9.  IF the spec or any frozen check file changes after approval THEN the approval SHALL be invalid.
 Run
-R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh branch with
-     bash, the spec, and `rad meter`, and no other tools, hooks or sub-agents.
-R11. THE runtime prompt SHALL describe the runtime only (tools, paths, meter) in at most 250 words
-     and SHALL NOT contain workflow steps or behavioral rules.
+R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh branch with a
+     tool allowlist of exactly: bash, file read, file edit/write (`rad meter` is a bash command).
+     No sub-agents, hooks, todo or plan tools, or web tools. The line: a tool that imposes a
+     process is out; a tool that only does work is in.
+R11. THE runtime prompt SHALL describe the runtime only (tools, paths, meter), SHALL be at most 250
+     words, and SHALL contain none of the banned workflow phrases (list kept in one file; heuristic).
+     The prompt is a single version-controlled file; any edit to it is a `normal`-size spec.
 R12. WHEN `rad meter` is invoked THE system SHALL print elapsed time, spend, and remaining budget.
-R13. IF elapsed time or spend exceeds its ceiling THEN the system SHALL terminate the session and
-     stop with a report; no PR is opened.
+R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL terminate the session
+     and stop with a report, keeping the branch; no PR is opened. The ceiling is per run (retries
+     share it). Defaults come from config by size: small $2 / 10 min, normal $10 / 90 min. A spec may
+     lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
+     and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
+     Changing defaults or the hard cap means editing config, a protected path, hence a `normal` spec.
 R14. WHILE a run is in progress THE session SHALL have only the credentials the spec declares.
 End gate (model-free)
 R15. WHEN the session ends THE system SHALL restore frozen check files from the approved commit
@@ -84,10 +91,15 @@ E15. run deletes a file not in `Deletes:` -> end gate fails, even if all checks 
 E6.  a new-behavior check that already passes pre-change -> lint fails                      (R6)
 E16. static lint fails -> no check is executed                                              (R6)
 E17. a check that crashes pre-change (e.g. missing import) -> counts as red                 (R6)
+E18. runtime prompt is 251 words, or contains a banned phrase -> test fails                 (R11)
+E19. session requests a tool outside the allowlist -> denied, not silently granted          (R10)
 E7.  approval exists for an older fingerprint -> run refused                                (R7, R9)
 E8.  model edits or deletes a frozen test -> restored before gate, tamper event recorded    (R15, R18)
 E9.  model adds tests outside the frozen set -> allowed, reported, not required             (R16)
-E10. spend ceiling hit mid-command -> session killed, report written, no PR                 (R13)
+E10. spend ceiling hit mid-command -> session killed, report written, branch kept, no PR    (R13)
+E20. `small` spec declares a Budget above the small default -> lint fails                   (R13)
+E21. `normal` spec declares a Budget above the hard cap -> lint fails                       (R13)
+E22. a retry after gate failure continues on the remaining budget, never a fresh one        (R13, R19)
 E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
 E12. checks pass but diff is empty -> gate fails                                            (R17)
 E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
@@ -102,8 +114,8 @@ C4  [R4]:           node --test --test-name-pattern='\[R4\]' v2/test/
 C5  [R5,E4,E5,E14]: node --test --test-name-pattern='\[R5\]' v2/test/
 C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v2/test/
 C7  [R7,R8,R9,E7]:  node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]' v2/test/
-C8  [R10,R11]:      node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
-C9  [R12,R13,E10]:  node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
+C8  [R10,R11,E18,E19]: node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
+C9  [R12,R13,E10,E20,E21,E22]: node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
 C10 [R14]:          node --test --test-name-pattern='\[R14\]' v2/test/
 C11 [R15,R18,E8]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
 C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
@@ -139,7 +151,13 @@ Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the huma
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
     trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
 Q4. Credential scoping mechanism for unattended runs (#244).
-Q5. Retry default (2) and budget ceilings: calibrate on the first five real runs.
+Q5. STARTER VALUES SET (2026-12-07), recalibrate after the first five real runs. Basis: v1 event
+    history, 36 features with usage (deliver phase only): cost p50 $1.07 / p95 $2.91 / max $3.07;
+    1-wave p75 $0.62 and 2.1 min; 2+ wave p95 72 min, max 97 min; features needing a retry cost a
+    median $2.17 vs $0.67 without; failed attempts are 21.6% of spend. Ceilings are runaway detectors
+    at ~3x the worst observed in class. NO DATA YET for the draft phase (research and spec drafting
+    were not metered in v1): R1 needs its own ceiling once measured. Retry default stays 2.
+    Record spend, minutes and attempts per run from run one so recalibration is a query, not a project.
 Q6. Provider parity (Codex, others) at launch or later.
 Q7. Do playbooks survive as spec starters? (#231)
 Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
