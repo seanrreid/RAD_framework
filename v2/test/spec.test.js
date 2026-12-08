@@ -131,3 +131,16 @@ test('[R3][E3] parseSpec: smoke parse of the real PRD', () => {
   for (const c of p.checks) assert.ok(c.command.length > 0, c.id);
   assert.ok(p.fields.Scope && p.fields.Frozen);
 });
+
+test('[R3] v2/package.json declares no dependencies or devDependencies (AC#10)', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal('dependencies' in pkg, false);
+  assert.equal('devDependencies' in pkg, false);
+});
+
+test('[R3] CI declares a v2-tests job that runs node --test v2/test/ with no install step (AC#10)', () => {
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const job = ci.split(/^  v2-tests:\n/m)[1]?.split(/^  \S.*:\n/m)[0] ?? '';
+  assert.match(job, /node --test v2\/test\//);
+  assert.doesNotMatch(job, /npm (ci|install)/);
+});
