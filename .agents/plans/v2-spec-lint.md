@@ -53,6 +53,7 @@ Research: one read-only Explore sub-agent call (8 of 10 searches). No architect-
 | v2/test/static.test.js | 1-200 | new: paths, drift test, R3/R4/R5/R29 tests |
 | v2/test/exec.test.js | 1-150 | new: R14 and R6 tests |
 | v2/test/cli.test.js | 1-100 | new: CLI, E16, dogfood, template, tag-coverage tests |
+| v2/test/index.js | 1-14 | new: entry shim so the bare-directory form `node --test v2/test/` works on Node >=24 (which rejects a directory argument) as well as Node 20 |
 | docs/rad-v2-prd.md | 19-24 | amend header: add `Assumptions: none` and `Credentials: none`; remove check C15 (it names paths outside `Frozen:`; dogfood moves to Done and Verify) |
 | .github/workflows/ci.yml | 14-40 | add `v2-tests` job beside `harness-tests` (new lines appended after the job) |
 
@@ -150,7 +151,7 @@ Validate: AC#8 — tests tagged `[R6][E16]` and CLI tests: failing static lint n
 Depends on: Wave 3 complete.
 
 #### Task 4.1: Starter template, PRD amendment and dogfood
-File: v2/templates/spec.md:1-50, docs/rad-v2-prd.md:19-24, v2/test/cli.test.js:60-100
+File: v2/templates/spec.md:1-50, docs/rad-v2-prd.md:19-24, v2/test/cli.test.js:60-100, v2/test/index.js:1-14
 What: Add the starter template from the PRD discussion (required sections, `Frozen:`, `Assumptions:`, `Credentials:`, example rule/edge/check lines). Amend the PRD header with `Assumptions: none` and `Credentials: none`, and remove check C15 (dogfood is covered by Done and Verify). Add tests: static lint of the PRD exits 0; the template parses with every required section; a scan of `v2/test/*.test.js` finds a title with each of the tags `R3`, `R4`, `R5`, `R6`, `R14`, `R29` so the PRD patterns for C3, C4, C5, C6 and C10 each match at least one test.
 Validate: AC#9 — `rad-lint docs/rad-v2-prd.md` exits 0; the template parses; edge cases: a PRD copy with `Assumptions` removed fails (guards against a vacuous pass), a tag-less test file fails the tag scan.
 
