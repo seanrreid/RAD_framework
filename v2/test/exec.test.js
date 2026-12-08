@@ -67,3 +67,77 @@ test('[R14][E25] makeThrowawayHome creates an empty directory and cleanup remove
   assert.equal(existsSync(dir), false);
   cleanup(); // idempotent
 });
+
+// ---- runChecks (R6) ----
+import { runChecks } from '../src/exec.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const chk = (id, command, extra = {}) => ({ id, cites: ['R1'], command, line: 10, baseline: null, ...extra });
+const specOf = (...checks) => ({ ok: true, checks });
+const fakeRun = (status) => () => ({ status });
+
+test('[R6][E6] a check that exits zero pre-change fails', () => {
+  const f = runChecks(specOf(chk('C1', 'true')), { cwd: '/tmp', env: {}, run: fakeRun(0) });
+  assert.equal(f.length, 1);
+  assert.equal(f[0].rule, 'R6');
+  assert.equal(f[0].line, 10);
+  assert.match(f[0].message, /passes pre-change/);
+});
+
+test('[R6][E6] a check that exits non-zero passes the stage', () => {
+  assert.deepEqual(runChecks(specOf(chk('C1', 'x')), { cwd: '/tmp', env: {}, run: fakeRun(1) }), []);
+});
+
+test('[R6][E17] a crash or timeout (null status) counts as red', () => {
+  const run = () => ({ status: null, signal: 'SIGTERM', error: new Error('ETIMEDOUT') });
+  assert.deepEqual(runChecks(specOf(chk('C1', 'x')), { cwd: '/tmp', env: {}, run }), []);
+  assert.deepEqual(runChecks(specOf(chk('C1', 'x')), { cwd: '/tmp', env: {}, run: () => undefined }), []);
+});
+
+test('[R6][E17] --test-name-pattern zero exit warns it may match no tests', () => {
+  const f = runChecks(specOf(chk('C1', 'node --test --test-name-pattern "x" t.js')), { cwd: '/tmp', env: {}, run: fakeRun(0) });
+  assert.match(f[0].message, /may match no tests/);
+});
+
+test('[R6][E6] Baseline: green with a reason is skipped, without a reason fails', () => {
+  let calls = 0;
+  const run = () => { calls++; return { status: 0 }; };
+  const ok = runChecks(specOf(chk('C1', 'true', { baseline: { reason: 'refactor, no behaviour change' } })), { cwd: '/tmp', env: {}, run });
+  assert.deepEqual(ok, []);
+  assert.equal(calls, 0);
+  const bad = runChecks(specOf(chk('C2', 'true', { baseline: { reason: '  ' } })), { cwd: '/tmp', env: {}, run });
+  assert.equal(bad.length, 1);
+  assert.match(bad[0].message, /without a reason/);
+});
+
+test('[R6][E6] no checks yields no failures; unparsed spec or missing cwd fail structurally', () => {
+  assert.deepEqual(runChecks(specOf(), { cwd: '/tmp', env: {}, run: fakeRun(0) }), []);
+  assert.equal(runChecks({ ok: false }, { cwd: '/tmp' })[0].rule, 'R6');
+  assert.equal(runChecks(null, { cwd: '/tmp' })[0].rule, 'R6');
+  assert.equal(runChecks(specOf(chk('C1', 'x')), {})[0].rule, 'R6');
+});
+
+test('[R6][E6][E17] the runner receives cwd, scrubbed env and timeout', () => {
+  const seen = [];
+  runChecks(specOf(chk('C1', 'x')), { cwd: '/work', timeoutMs: 123, run: (cmd, o) => { seen.push(o); return { status: 1 }; } });
+  assert.equal(seen[0].cwd, '/work');
+  assert.equal(seen[0].timeoutMs, 123);
+  assert.equal('GH_TOKEN' in seen[0].env, false);
+  assert.match(seen[0].env.HOME, /rad-home-/);
+});
+
+test('[R6][E6][E17] integration: real process exit 1 is red, exit 0 is a failure, under the scrubbed env', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rad-exec-'));
+  try {
+    process.env.RAD_TEST_TOKEN = 'leak';
+    const red = `node -e 'process.exit(process.env.RAD_TEST_TOKEN ? 0 : 1)'`;
+    assert.deepEqual(runChecks(specOf(chk('C1', red)), { cwd: dir }), []);
+    const green = runChecks(specOf(chk('C2', `node -e 'process.exit(0)'`)), { cwd: dir });
+    assert.equal(green.length, 1);
+  } finally {
+    delete process.env.RAD_TEST_TOKEN;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
