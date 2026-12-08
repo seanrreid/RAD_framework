@@ -1,0 +1,9 @@
+{
+  "name": "rad-v2",
+  "private": true,
+  "type": "module",
+  "description": "RAD v2 working directory: spec lint and scrubbed environment (M1). No dependencies.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
