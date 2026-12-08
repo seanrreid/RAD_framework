@@ -22,3 +22,4 @@
 {"feature":"v2-spec-lint","type":"wave-started","actor":"harness","ts":"2026-12-08T19:05:57.180Z","data":{"wave":4,"attempt":1}}
 {"feature":"v2-spec-lint","type":"wave-attempt","actor":"harness","ts":"2026-12-08T19:06:17.376Z","data":{"wave":4,"attempt":1,"outcome":"success","usage":{"input":10,"output":1893,"total":330407,"cacheRead":274101,"cacheWrite":54403,"cost":0.2639721},"tasks":[{"title":"Starter template, PRD amendment and dogfood","status":"complete","commit":"9df845e","concern":"—","error":"—"},{"title":"CI job","status":"complete","commit":"95cdcee","concern":"—","error":"—"}],"verify":{"command":"exec bash -c \"node --test v2/test/ && node v2/bin/rad-lint docs/rad-v2-prd.md\"","status":0,"passed":true},"agent":{"adapter":"command"}}}
 {"feature":"v2-spec-lint","type":"wave-complete","actor":"harness","ts":"2026-12-08T19:06:17.376Z","data":{"wave":4}}
+{"feature":"v2-spec-lint","type":"pr-opened","actor":"harness","ts":"2026-12-08T19:06:25.526Z"}
