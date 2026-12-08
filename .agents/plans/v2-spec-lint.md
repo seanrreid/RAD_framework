@@ -74,7 +74,7 @@ File tree diff: adds `v2/{package.json, bin/rad-lint, src/{spec,paths,lint-stati
 
 Named constants (top of each file): `REQUIRED_SECTIONS`, `EDGE_CATEGORIES`, `SMALL_MAX_FILES = 5`, `ENV_ALLOW_LIST = ['PATH','LANG','LC_ALL','TMPDIR','TERM','USER']` plus `HOME` from the supplied dir, `CHECK_TIMEOUT_MS = 120000`, `EXIT_OK/EXIT_LINT/EXIT_USAGE = 0/1/2`, and the copied `SELF_PROTECTED_PATTERN` (verbatim from `scripts/lib/plan-paths.sh`, drift-tested).
 
-[NEEDS CLARIFICATION: should R5's force-normal set also include v1's high-risk path pattern (`auth|payment|billing|migration|secret|credential|token`, from `scripts/lib/plan-paths.sh`)? PRD R5 lists only protected paths, package manifests/lockfiles, CI workflows and schema/config files. Lean: yes, copy it verbatim as a fifth class — it is the existing safety net and costs one regex. Answer here and the Wave 2 task will implement it either way.]
+Decision (architect, 2026-12-08): R5's force-normal set also includes v1's high-risk path pattern (`auth|payment|billing|migration|secret|credential|token`, from `scripts/lib/plan-paths.sh`), copied verbatim as a fifth class. PRD R5 lists only protected paths, package manifests/lockfiles, CI workflows and schema/config files; the high-risk pattern is the existing safety net and costs one regex. Task 2.2 implements it.
 
 ## Execution Notes
 
