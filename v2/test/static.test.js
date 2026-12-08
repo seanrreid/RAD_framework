@@ -7,7 +7,9 @@ import {
   hasWildcard, coveredBy,
 } from '../src/paths.js';
 import { parseSpec } from '../src/spec.js';
-import { lintStructure, lintCategories } from '../src/lint-static.js';
+import {
+  lintStructure, lintCategories, lintSize, lintFrozen, lintStatic, computeSize, commandPaths, HIGH_RISK_PATTERN,
+} from '../src/lint-static.js';
 
 const PLAN_PATHS_URL = new URL('../../scripts/lib/plan-paths.sh', import.meta.url);
 const PATTERN_LINE_RE = /^readonly RAD_SELF_PROTECTED_PATTERN='([^']*)'$/m;
@@ -225,4 +227,142 @@ test('[R4][E39] an N/A line without a reason does not satisfy a category', () =>
 test('[R4][E39] an empty spec reports no category result of its own and never throws', () => {
   assert.deepEqual(lintCategories(parseSpec('')), []);
   assert.deepEqual(lintCategories(parseSpec(undefined)), []);
+});
+
+// ---- Size and Frozen lint (Task 2.2) ----
+
+const withHeader = (name, value) => VALID_SPEC.replace(/^Scope: .*$/m, (m) => (
+  name === 'Scope' ? `Scope: ${value}` : `${m}\n${name}: ${value}`));
+const sizeOf = (text) => computeSize(parseSpec(text));
+const SMALL_SCOPE = 'v2/src/a.js, v2/src/b.js';
+
+test('[R5][E4] empty Scope fails, missing Scope fails', () => {
+  assert.deepEqual(lintSize(parseSpec(withHeader('Scope', ''))).map((f) => f.message), ['Scope is empty']);
+  assert.deepEqual(lintSize(parseSpec(without(VALID_SPEC, 'Scope:'))).map((f) => f.message), ['Scope is empty']);
+  assert.equal(sizeOf(withHeader('Scope', '')).size, 'normal');
+});
+
+test('[R5][E5] explicit file list of up to five files is small', () => {
+  assert.equal(sizeOf(VALID_SPEC).size, 'small');
+  assert.equal(sizeOf(withHeader('Scope', 'v2/a.js, v2/b.js, v2/c.js, v2/d.js, v2/e.js')).size, 'small');
+});
+
+test('[R5][E5] wildcard Scope is normal', () => {
+  const r = sizeOf(withHeader('Scope', 'v2/**'));
+  assert.equal(r.size, 'normal');
+  assert.match(r.reasons.join(), /wildcard/);
+  assert.equal(sizeOf(withHeader('Scope', 'v2/src/')).size, 'normal');
+});
+
+test('[R5][E5] six files is normal; a Frozen file is not counted', () => {
+  const six = 'v2/a.js, v2/b.js, v2/c.js, v2/d.js, v2/e.js, v2/f.js';
+  assert.equal(sizeOf(withHeader('Scope', six)).size, 'normal');
+  const fiveAndFrozen = 'v2/a.js, v2/b.js, v2/c.js, v2/d.js, v2/e.js, v2/test/x.test.js';
+  assert.equal(sizeOf(withHeader('Scope', fiveAndFrozen)).size, 'small');
+});
+
+test('[R5][E5] each force-normal class makes size normal, naming the file', () => {
+  const classes = {
+    protected: 'harness/x.js',
+    manifest: 'v2/package.json',
+    lockfile: 'pnpm-lock.yaml',
+    ci: '.github/workflows/ci.yml',
+    config: 'tsconfig.json',
+    schema: 'db/schema.sql',
+    'high-risk': 'src/auth/login.js',
+  };
+  for (const [label, file] of Object.entries(classes)) {
+    const r = sizeOf(withHeader('Scope', `v2/src/a.js, ${file}`));
+    assert.equal(r.size, 'normal', label);
+    assert.ok(r.reasons.some((x) => x.includes(file)), `${label}: ${r.reasons}`);
+  }
+});
+
+test('[R5][E14] a declared deletion forces normal; Deletes: none does not', () => {
+  assert.equal(sizeOf(withHeader('Deletes', 'v2/src/old.js')).size, 'normal');
+  assert.equal(sizeOf(withHeader('Deletes', 'none')).size, 'small');
+  assert.equal(sizeOf(withHeader('Deletes', '')).size, 'small');
+});
+
+test('[R5][E26] a Credentials: exception forces normal; Credentials: none does not', () => {
+  assert.equal(sizeOf(withHeader('Credentials', 'registry read token')).size, 'normal');
+  assert.equal(sizeOf(withHeader('Credentials', 'none')).size, 'small');
+});
+
+test('[R5] declared small but computed normal fails naming both sizes', () => {
+  const text = withHeader('Scope', 'v2/**').replace('Frozen:', 'Size: small\nFrozen:');
+  const failures = lintSize(parseSpec(text));
+  assert.equal(failures.length, 1, failureMessages(failures));
+  assert.match(failures[0].message, /declared Size "small" disagrees with computed Size "normal"/);
+  assert.equal(failures[0].rule, 'R5');
+});
+
+test('[R5] declared normal but computed small fails; matching or absent Size passes; junk Size fails', () => {
+  const declare = (v) => VALID_SPEC.replace('Frozen:', `Size: ${v}\nFrozen:`);
+  assert.equal(lintSize(parseSpec(declare('normal'))).length, 1);
+  assert.deepEqual(lintSize(parseSpec(declare('small'))), []);
+  assert.deepEqual(lintSize(parseSpec(declare('small   # computed'))), []);
+  assert.deepEqual(lintSize(parseSpec(VALID_SPEC)), []);
+  assert.match(lintSize(parseSpec(declare('huge')))[0].message, /must be one of/);
+});
+
+test('[R5] computeSize on unparseable input is normal and never throws', () => {
+  for (const bad of ['', undefined, 5]) assert.equal(computeSize(parseSpec(bad)).size, 'normal');
+  assert.equal(computeSize(undefined).size, 'normal');
+});
+
+test('[R29][E37] a spec with no Frozen: list fails', () => {
+  for (const text of [without(VALID_SPEC, 'Frozen:'), VALID_SPEC.replace('Frozen: v2/test/**', 'Frozen: none')]) {
+    const failures = lintFrozen(parseSpec(text));
+    assert.equal(failures.length, 1, failureMessages(failures));
+    assert.equal(failures[0].rule, 'R29');
+    assert.match(failures[0].message, /no Frozen: list/);
+  }
+});
+
+test('[R29][E37] a check naming a path outside Frozen fails naming check, path and line', () => {
+  const text = VALID_SPEC.replace('C2  [R2,E3]: node --test v2/test/', 'C2  [R2,E3]: node v2/bin/rad-lint docs/spec.md');
+  const failures = lintFrozen(parseSpec(text));
+  assert.equal(failures.length, 2, failureMessages(failures));
+  assert.match(failures[0].message, /check C2 names path "v2\/bin\/rad-lint"/);
+  assert.match(failures[1].message, /"docs\/spec\.md"/);
+  assert.equal(failures[0].line, text.split('\n').findIndex((l) => l.startsWith('C2')) + 1);
+});
+
+test('[R29][E37] a directory with a trailing slash inside a Frozen glob is covered', () => {
+  assert.deepEqual(lintFrozen(parseSpec(VALID_SPEC)), []);
+  const text = VALID_SPEC.replace('Frozen: v2/test/**', 'Frozen: v2/other/**');
+  assert.equal(lintFrozen(parseSpec(text)).length, 2);
+});
+
+test('[R29] commandPaths ignores flags and quoted patterns, finds operands and env assignments', () => {
+  assert.deepEqual(commandPaths("node --test --test-name-pattern='\\[R1\\]' v2/test/"), ['v2/test/']);
+  assert.deepEqual(commandPaths('bash -c "x" && node a/b.js; FOO=c/d.sh run'), ['a/b.js', 'c/d.sh']);
+  assert.deepEqual(commandPaths('npm test'), []);
+  assert.deepEqual(commandPaths(undefined), []);
+  assert.deepEqual(commandPaths(''), []);
+  assert.deepEqual(commandPaths('cat /etc/passwd ../x.js'), ['/etc/passwd', '../x.js']);
+});
+
+test('[R29] absolute and parent-traversal paths are never covered by Frozen', () => {
+  const text = VALID_SPEC.replace('node --test v2/test/', 'cat /etc/passwd');
+  assert.ok(lintFrozen(parseSpec(text)).some((f) => /\/etc\/passwd/.test(f.message)));
+});
+
+test('[R3][R4][R5][R29] lintStatic combines all lints, ordered by line, clean spec is empty', () => {
+  assert.deepEqual(lintStatic(parseSpec(VALID_SPEC)), []);
+  const broken = without(without(VALID_SPEC, 'Frozen:'), 'Assumptions:').replace('{empty} ', '');
+  const failures = lintStatic(parseSpec(broken));
+  const rules = new Set(failures.map((f) => f.rule));
+  for (const r of ['R3', 'R4', 'R29']) assert.ok(rules.has(r), `${r}: ${failureMessages(failures)}`);
+  assert.deepEqual(failures.map((f) => f.line), [...failures.map((f) => f.line)].sort((a, b) => a - b));
+  assert.ok(lintStatic(parseSpec('')).length >= 1);
+  assert.ok(lintStatic(undefined).length >= 1);
+});
+
+test('[R5] drift: JS HIGH_RISK_PATTERN equals RAD_HIGH_RISK_DEFAULT_PATTERN in scripts/lib/plan-paths.sh', () => {
+  const sh = readFileSync(fileURLToPath(PLAN_PATHS_URL), 'utf8');
+  const m = /^readonly RAD_HIGH_RISK_DEFAULT_PATTERN='([^']*)'$/m.exec(sh);
+  assert.ok(m, 'RAD_HIGH_RISK_DEFAULT_PATTERN line not found in plan-paths.sh');
+  assert.equal(HIGH_RISK_PATTERN, m[1]);
 });
