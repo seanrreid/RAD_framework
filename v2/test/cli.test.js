@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseSpec } from '../src/spec.js';
 import { main, parseArgs } from '../src/cli.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
@@ -102,4 +106,87 @@ test('[R6] the bin wrapper runs end to end: exit 2 on usage, 2 on unreadable fil
 test('[R6] v2/bin/rad-lint is committed mode 100755', () => {
   const out = execFileSync('git', ['ls-files', '-s', 'v2/bin/rad-lint'], { cwd: REPO, encoding: 'utf8' });
   assert.match(out, /^100755 /);
+});
+
+// --- Task 4.1: dogfood, template, tag scan -------------------------------------------------
+
+const PRD_PATH = fileURLToPath(new URL('../../docs/rad-v2-prd.md', import.meta.url));
+const TEMPLATE_PATH = fileURLToPath(new URL('../templates/spec.md', import.meta.url));
+const TEST_DIR = fileURLToPath(new URL('./', import.meta.url));
+const REQUIRED = ['Intent', 'Non-goals', 'Scope', 'Rules', 'Edge cases', 'Checks', 'Done', 'Assumptions'];
+const REQUIRED_TAGS = ['R3', 'R4', 'R5', 'R6', 'R14', 'R29'];
+
+const readFile = (p) => readFileSync(p, 'utf8');
+
+function runLint(specPath) {
+  return spawnSync(process.execPath, [BIN, specPath], { encoding: 'utf8' });
+}
+
+/** Tags found in `test('[R3][E3] ...')` titles; throws when the dir has no test files. */
+function titleTags(files) {
+  const tags = new Set();
+  for (const file of files) {
+    for (const m of readFile(file).matchAll(/^\s*test\(\s*['"`]((?:\[[A-Z]\d+\])+)/gm)) {
+      for (const t of m[1].matchAll(/\[([A-Z]\d+)\]/g)) tags.add(t[1]);
+    }
+  }
+  return tags;
+}
+
+function missingTags(files, required) {
+  const found = titleTags(files);
+  return required.filter((t) => !found.has(t));
+}
+
+function testFiles() {
+  const files = readdirSync(TEST_DIR).filter((f) => f.endsWith('.test.js')).map((f) => join(TEST_DIR, f));
+  assert.ok(files.length > 0, 'no v2/test/*.test.js files found');
+  return files;
+}
+
+test('[R3][R4][R5][R29] the PRD passes the static lint with exit 0', () => {
+  const res = runLint(PRD_PATH);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+});
+
+test('[R3] a PRD copy with Assumptions removed fails (no vacuous pass)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rad-prd-'));
+  try {
+    const stripped = readFile(PRD_PATH).replace(/^Assumptions:.*\n/m, '');
+    assert.notEqual(stripped, readFile(PRD_PATH), 'fixture did not remove the Assumptions line');
+    const copy = join(dir, 'prd.md');
+    writeFileSync(copy, stripped);
+    const res = runLint(copy);
+    assert.equal(res.status, 1);
+    assert.match(res.stdout, /R3 missing required section: Assumptions/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('[R3] the starter template parses with every required section present', () => {
+  const parse = parseSpec(readFile(TEMPLATE_PATH));
+  assert.equal(parse.ok, true, JSON.stringify(parse.failures));
+  const names = parse.sections.map((s) => s.name.toLowerCase());
+  for (const name of REQUIRED) {
+    const present = names.includes(name.toLowerCase()) || Boolean(parse.fields[name]);
+    assert.ok(present, `template lacks required section ${name}`);
+  }
+  assert.ok(parse.fields.Frozen, 'template lacks Frozen:');
+  assert.ok(parse.fields.Credentials, 'template lacks Credentials:');
+});
+
+test('[R29] test titles carry the R3, R4, R5, R6, R14 and R29 tags (PRD C3, C4, C5, C6, C10)', () => {
+  assert.deepEqual(missingTags(testFiles(), REQUIRED_TAGS), []);
+});
+
+test('[R29] the tag scan fails on a tag-less test file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rad-tags-'));
+  try {
+    const bare = join(dir, 'bare.test.js');
+    writeFileSync(bare, "test('no tags here', () => {});\n");
+    assert.deepEqual(missingTags([bare], REQUIRED_TAGS), REQUIRED_TAGS);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
