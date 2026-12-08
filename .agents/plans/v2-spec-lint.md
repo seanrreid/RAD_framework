@@ -1,7 +1,7 @@
 # Plan: v2 spec lint and scrubbed environment (RAD v2 M1)
 Created: 2026-12-07
 Author: developer
-Status: approved
+Status: in-progress
 Approved-By: sean@torchcodelab.com
 Approved-At: 2026-12-08T19:05:38.621Z
 Recorded-By: sean@torchcodelab.com
