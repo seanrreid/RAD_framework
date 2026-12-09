@@ -21,7 +21,10 @@
  *   'hook-observed' | 'hook-veto' | 'hook-failed' | 'done' |
  *   'owner-claimed' | 'owner-released' | 'architecture-approved' |
  *   'capture-failed' | 'wave-started' | 'deliver-stopped' | 'run-resumed' |
- *   'push-check-unavailable' | 'run-prepared'.
+ *   'push-check-unavailable' | 'run-prepared' | 'landed'.
+ *   `landed` is a delivery marker with phase `delivered`, exactly like
+ *   `pr-opened`: a feature delivered outside the deliver PR path (see
+ *   DELIVERY_MARKER_TYPES / isDeliveryMarker). It is a plain append.
  *   `run-prepared` is the eighth AUDIT-ONLY event: when the deliver spine is
  *   given a `prepare` port and it succeeds, the spine appends it after
  *   `deliver-started` (and any `run-resumed`) and before the first wave. Its
@@ -188,6 +191,7 @@ const PHASE_BY_TYPE = {
   'hook-veto': 'in-progress',
   'hook-failed': 'in-progress',
   'pr-opened': 'delivered',
+  landed: 'delivered',
   done: 'done',
   // `architecture-approved` and `capture-failed` are audit-only: like
   // owner-claimed/owner-released they are DELIBERATELY ABSENT from PHASE_BY_TYPE
@@ -1266,6 +1270,14 @@ export function priorAttemptState(history, wave) {
   return out;
 }
 
+/** Event types that mark a feature delivered; each maps to the `delivered` phase. */
+export const DELIVERY_MARKER_TYPES = Object.freeze(['pr-opened', 'landed']);
+
+/** True iff `event` is a delivery marker (`pr-opened` or `landed`); false for non-events. */
+export function isDeliveryMarker(event) {
+  return Boolean(event) && DELIVERY_MARKER_TYPES.includes(event.type);
+}
+
 /** Index of the LAST `deliver-started` in `history`, or -1 when there is none. */
 function lastDeliverStartedIndex(history) {
   for (let i = history.length - 1; i >= 0; i -= 1) {
@@ -1281,7 +1293,7 @@ function lastDeliverStartedIndex(history) {
  * counted exactly as `resumeFrom` counts them, because a resumed run skips
  * waves a prior run completed, so their evidence precedes the latest
  * `deliver-started` — AND a `pr-opened` AFTER the last `deliver-started` (the
- * current run itself finished and opened the PR). The exit-0 authority for
+ * current run itself finished and opened the PR, or a `landed` marker). The exit-0 authority for
  * `rad deliver` (#77): a spine `ok` alone is not completion. FAIL-CLOSED: false
  * on a non-array history, a non-positive-integer waveCount, or no
  * `deliver-started`; never throws.
@@ -1298,7 +1310,7 @@ export function deliverCompleted(history, waveCount) {
   for (let n = 1; n <= waveCount; n += 1) {
     if (!completedWaves.has(n)) return false;
   }
-  return history.slice(start + 1).some((event) => event && event.type === 'pr-opened');
+  return history.slice(start + 1).some(isDeliveryMarker);
 }
 
 /** The only stop class that leaves a run dormant, awaiting an operator decision. */
@@ -1329,7 +1341,7 @@ export function latestStop(history) {
 }
 
 /**
- * Pure fold → the latest stop's `data` unless a `pr-opened` event comes after
+ * Pure fold → the latest stop's `data` unless a delivery marker (`pr-opened` or `landed`) comes after
  * it (the delivery was finished past the stop), then null. Audit read only.
  * `latestStop`/`dormantStop` keep their own semantics. Throws on a non-array
  * history.
@@ -1341,7 +1353,7 @@ export function currentStop(history) {
   if (!Array.isArray(history)) throw new Error('currentStop: history must be an array');
   const index = lastDeliverStoppedIndex(history);
   if (index === -1) return null;
-  const supersededByPr = history.slice(index + 1).some((event) => event && event.type === 'pr-opened');
+  const supersededByPr = history.slice(index + 1).some(isDeliveryMarker);
   return supersededByPr ? null : history[index].data;
 }
 
