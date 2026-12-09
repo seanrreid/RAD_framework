@@ -1,7 +1,7 @@
 # Plan: rad land — wire landing into the deliver spine
 Created: 2026-12-09
 Author: developer
-Status: approved
+Status: in-progress
 Approved-By: sean@torchcodelab.com
 Approved-At: 2026-12-09T21:55:43.525Z
 Recorded-By: sean@torchcodelab.com
