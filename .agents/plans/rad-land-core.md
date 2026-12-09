@@ -1,9 +1,9 @@
 # Plan: rad land — core script, eligibility and config flag
 Created: 2026-12-09
 Author: developer
-Status: in-progress
+Status: approved
 Approved-By: sean@torchcodelab.com
-Approved-At: 2026-12-09T19:13:45.505Z
+Approved-At: 2026-12-09T20:12:09.221Z
 Recorded-By: sean@torchcodelab.com
 Branch: rad/rad-land-core
 Source-Author: none (no source issue)
@@ -42,6 +42,8 @@ Research used one `Explore` sub-agent (5 of 10 searches). Role scope: architect 
 | harness/config.js | 20-35, 150-172, 474-545 | Add `land` to `SETTINGS_KEYS`, boolean validation, seed/order, `RAD_LAND` precedence |
 | harness/test/config.test.js | 1-60 | Extend: default false, boolean validation, env override |
 | docs/configuration.md | 43-99 | Document `settings.land` and `RAD_LAND` |
+| harness/cli.js | 4115-4135 | Add the `land: 'RAD_LAND'` entry to `SETTING_ENV_VARS` so `rad config settings` honors the override; no other change to this file |
+| harness/test/cli.test.js | 1-400 | Update the `rad config settings` expectations for the new `land` row |
 
 ## Program Design
 Key signatures:
@@ -63,7 +65,8 @@ File-tree diff: `+ scripts/land.sh`, `+ scripts/test-land.sh` (both mode 100755)
 
 ### Do Not Touch
 - harness/gates.js — pure gate fold; the `approved` gate is unchanged
-- harness/events.js, harness/transitions.js, harness/spine.js, harness/cli.js — wiring belongs to plan `rad-land-wiring`
+- harness/events.js, harness/transitions.js, harness/spine.js — wiring belongs to plan `rad-land-wiring`
+- harness/cli.js — except the single `SETTING_ENV_VARS` entry for `land`; all other wiring belongs to plan `rad-land-wiring`
 - scripts/open-pr.sh, harness/record-pr.js — the non-light and hand-finished paths stay byte-identical
 - scripts/check-approval-integrity.sh — reused as is; extend it only if the merge approach proves insufficient, and then in a separate plan
 - scripts/check-events-append-only.sh, scripts/check-ledger-append-only.sh
@@ -87,8 +90,8 @@ File-tree diff: `+ scripts/land.sh`, `+ scripts/test-land.sh` (both mode 100755)
 Tasks in this wave can run in parallel.
 
 #### Task 1.1: Config flag `settings.land`
-File: harness/config.js:20-35, 150-172, 474-545
-What: Add `land` to `SETTINGS_KEYS` with a boolean validator in `settingsErrors` (default false, non-boolean rejected with a named error), seed and order it in `seedSettings`/`orderedKeys`, resolve `RAD_LAND` over config over default, and extend `harness/test/config.test.js` (default false, true, non-boolean rejected, env override wins). Document the key and env var in `docs/configuration.md`.
+File: harness/config.js:20-35, 150-172, 474-545, harness/cli.js:4115-4135, harness/test/cli.test.js:1-400
+What: Add `land` to `SETTINGS_KEYS` with a boolean validator in `settingsErrors` (default false, non-boolean rejected with a named error), seed and order it in `seedSettings`/`orderedKeys`, resolve `RAD_LAND` over config over default, and extend `harness/test/config.test.js` (default false, true, non-boolean rejected, env override wins). Add `land: 'RAD_LAND'` to `SETTING_ENV_VARS` in `harness/cli.js` (nothing else in that file) and update the `rad config settings` expectations in `harness/test/cli.test.js` for the new row. Document the key and env var in `docs/configuration.md`.
 Validate: AC#6 — `node --test harness/test/config.test.js` passes with the new cases; `node harness/cli.js config validate` rejects `settings: { land: "yes" }`.
 
 #### Task 1.2: Land-excluded path matcher
@@ -115,6 +118,7 @@ Verify: exec bash scripts/verify-all.sh
 - [ ] land.sh eligibility refusals, verify failure/timeout, fast-forward, merge-sync, conflict, approval failure, push rejection — scripts/test-land.sh
 - [ ] path_is_land_excluded matching and non-matching paths — scripts/test-plan-paths.sh
 - [ ] settings.land default, validation and RAD_LAND override — harness/test/config.test.js
+- [ ] `rad config settings` lists `land` and honors RAD_LAND — harness/test/cli.test.js
 
 ## Non-Goals
 - Wiring land into the deliver spine, the `landed` event or any transition change (plan `rad-land-wiring`)
