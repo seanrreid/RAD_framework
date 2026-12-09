@@ -32,6 +32,17 @@ jobs:
           git config --global user.email "ci@rad-ci.local"
       - run: npm test --prefix harness
 
+  # Layer 1 — v2 spec-lint suite. v2 declares no dependencies, so there is
+  # deliberately no install step. Local: `node --test v2/test/` (Node 20).
+  v2-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --test v2/test/
+
   # Layer 1 — shell self-tests for every scripts/test-*.sh.
   script-tests:
     runs-on: ubuntu-latest

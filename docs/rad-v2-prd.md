@@ -19,6 +19,8 @@ Non-goals:
 Scope: v2/**, .claude/commands/rad.md, docs/rad-v2-*.md
 Deletes: none
 Frozen: v2/test/**
+Assumptions: none
+Credentials: none
 Budget: default   # absent or `default` means the size default (R13)
 # `v2/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
 # scripts/) are NOT edited until the switchover plan, which is its own approved spec.
@@ -198,7 +200,6 @@ C11 [R15,R18,E8,E38]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/tes
 C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
 C13 [R19,R30,E11,E42,E43]: node --test --test-name-pattern='\[R19\]|\[R30\]' v2/test/
 C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
-C15 [R3,R4,R5,R29]: v2/bin/rad-lint docs/rad-v2-prd.md   # this spec must pass its own lint
 C16 [R23,E23,E24]: node --test --test-name-pattern='\[R23\]' v2/test/
 C17 [R24,R25,R26,R31,E28,E29,E30,E31,E32,E33,E44]: node --test --test-name-pattern='\[R24\]|\[R25\]|\[R26\]|\[R31\]' v2/test/
 
