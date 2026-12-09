@@ -46,7 +46,7 @@ import { sanitizeErrorMessage } from './adapters/agent/contract.js';
 import { loadMatrix } from './matrix.js';
 import { classifyStop, STOP_CLASSES } from './stops.js';
 import {
-  deliverCompleted, latestStop, dormantStop, fileDeficitSignals, forecastForPaths, DEFICITS, phaseOf,
+  deliverCompleted, latestStop, dormantStop, fileDeficitSignals, forecastForPaths, DEFICITS, phaseOf, isDeliveryMarker,
 } from './events.js';
 import { taskFilesFromPlanText, mergeTaskFiles, taskFilesByWave, taskBlocksByWave } from './plan-tasks.js';
 import { parseCapabilityLine, resolveWaveCapabilities, sdkAllowedTools, commandRefusal } from './capabilities.js';
@@ -56,7 +56,7 @@ import { buildReviewPrompt, parseFindings } from './review.js';
 import { exerciseCommand, EXERCISE_USAGE } from './exercise.js';
 import {
   CONFIG_PATH, SETTINGS_KEYS, loadConfig, getConfigValue, migrateFromClaudeMd, serializeConfig, validateConfig,
-  buildInitConfig, seedSettings, writeConfigAtomic, AGENT_ADAPTERS, AGENT_PRESETS,
+  buildInitConfig, seedSettings, writeConfigAtomic, AGENT_ADAPTERS, AGENT_PRESETS, resolveLand,
 } from './config.js';
 import {
   MANIFEST_PATH, PENDING_DIR, UNKNOWN_RAD_VERSION, CORE_LAYER, PRESET_LAYER, PRESET_NEEDS_CORE_ERROR,
@@ -363,6 +363,8 @@ const HOOK_SPAWN_FAILURE_EXIT = 127;
 const DEFAULT_BRANCH_SCRIPT = 'scripts/get-default-branch.sh';
 /** Remote whose default-branch tip the spine's push guard reads. */
 const PUSH_GUARD_REMOTE = 'origin';
+/** The opt-in landing script (run in place of open-pr.sh when land is on). */
+const LAND_SCRIPT = 'scripts/land.sh';
 /** Label every deliver PR carries (CLAUDE.md → PR Labels). */
 const DELIVER_PR_LABEL = 'rad:deliver';
 
@@ -384,6 +386,11 @@ const SCRIPT_ARGS = Object.freeze({
     return ['--title', title, '--body', body, '--head', c.branch, '--no-draft', '--label', DELIVER_PR_LABEL];
   },
   'scripts/default-tip.sh': (c) => [PUSH_GUARD_REMOTE, ...c.baseArgs()],
+  // land.sh's own default verify (verify-all.sh) and remote (origin) apply.
+  [LAND_SCRIPT]: (c) => {
+    const [base] = c.baseArgs();
+    return ['--plan', c.planPath, ...(base === undefined ? [] : ['--base', base])];
+  },
 });
 
 /** The harness package root (where cli.js lives). */
@@ -1734,7 +1741,8 @@ function completionEvidence(result, state, feature) {
   if (!result.ok) return { completed: false, detail: '' };
   try {
     const completed = deliverCompleted(state.history(feature), result.waves);
-    return { completed, detail: completed ? '' : 'event log lacks wave-complete/pr-opened' };
+    const marker = result.landed ? 'pr-opened|landed' : 'pr-opened';
+    return { completed, detail: completed ? '' : `event log lacks wave-complete/${marker}` };
   } catch (err) {
     return { completed: false, detail: `event log unreadable: ${sanitizeErrorMessage(err?.message ?? String(err))}` };
   }
@@ -1897,12 +1905,15 @@ function planRelPath(feature) {
  * real port rooted at the run root. A construction error fails closed BEFORE
  * the spine, like a prepare-port build error.
  *
- * @returns {{ finish: Object } | { code: number }}
+ * @returns {{ finish: Object, landBase?: string } | { code: number }}
  */
-function buildFinishPort({ ctx, sh, root, feature, workBranch }) {
+function buildFinishPort({ ctx, sh, repoRoot, root, feature, workBranch, land = false }) {
   if (ctx.finish) return { finish: ctx.finish };
   try {
-    return { finish: makeFinishPort({ sh, root, feature, planPath: planRelPath(feature), workBranch }) };
+    // afterLand pushes to the default branch, so only a land run resolves it.
+    const baseBranch = land ? readDefaultBranch({ sh, repoRoot, root }) : undefined;
+    const finish = makeFinishPort({ sh, root, feature, planPath: planRelPath(feature), workBranch, ...(land ? { baseBranch } : {}) });
+    return { finish, landBase: baseBranch };
   } catch (err) {
     process.stderr.write(`${err instanceof TypeError ? 'rad deliver: ' : ''}${err.message}\n`);
     return { code: FAILED_EXIT_CODE };
@@ -1917,21 +1928,23 @@ const RAD_LABEL_SCRIPT = 'scripts/rad-label.sh';
 const REVIEW_LABEL = 'review';
 
 /**
- * Main-mode delivered rerun: re-run the finish port's afterPr rooted at the
- * main checkout (it commits/pushes the events log and labels `review` itself).
+ * Main-mode delivered rerun: re-run the finish port's afterPr (afterLand when the
+ * marker is `landed`) rooted at the main checkout (afterPr commits/pushes the events
+ * log and labels `review` itself; afterLand pushes to the default branch, no label).
  * An injected ctx.finish stands in for the real port.
  *
  * @returns {{ ok: true } | { ok: false, reason: string }}
  */
-async function rerunMainAfterPr({ ctx, sh, repoRoot, feature }) {
+async function rerunMainAfterPr({ ctx, sh, repoRoot, feature, landed = false }) {
   let finish = ctx.finish;
   if (!finish) {
     const planFile = join(repoRoot, planRelPath(feature));
     if (!existsSync(planFile)) return { ok: false, reason: `no plan doc at ${planRelPath(feature)}` };
     const workBranch = planWorkBranch(parsePlanCtx(readFileSync(planFile, 'utf8')).branch, feature);
-    finish = makeFinishPort({ sh, root: repoRoot, feature, planPath: planRelPath(feature), workBranch });
+    const baseBranch = landed ? readDefaultBranch({ sh, repoRoot, root: repoRoot }) : undefined;
+    finish = makeFinishPort({ sh, root: repoRoot, feature, planPath: planRelPath(feature), workBranch, ...(landed ? { baseBranch } : {}) });
   }
-  const res = await finish.afterPr();
+  const res = await (landed ? finish.afterLand() : finish.afterPr());
   return res.ok ? { ok: true } : { ok: false, reason: `finishing the delivered run failed: ${res.detail}` };
 }
 
@@ -1956,6 +1969,28 @@ function republishDeliveredBranch({ sh, repoRoot, feature }) {
   return { ok: false, reason: `${RAD_LABEL_SCRIPT} ${issue} ${REVIEW_LABEL} exited ${res.status}: ${detail}` };
 }
 
+/** The delivery marker event type a landed run records. */
+const LANDED_MARKER = 'landed';
+
+/** Type of the LAST delivery marker (`pr-opened` | `landed`) in `history`, else null. */
+function lastDeliveryMarkerType(history) {
+  const markers = history.filter(isDeliveryMarker);
+  return markers.length === 0 ? null : markers[markers.length - 1].type;
+}
+
+/**
+ * Worktree-mode delivered rerun for a landed run: the work branch already holds
+ * the committed events, so publish it to the default branch with a plain
+ * fast-forward push (never forced). No PR, so no `review` label.
+ *
+ * @returns {{ ok: true } | { ok: false, reason: string }}
+ */
+function republishLandedBranch({ sh, repoRoot, feature }) {
+  const base = readDefaultBranch({ sh, repoRoot, root: repoRoot });
+  mainGit(sh, repoRoot, ['push', 'origin', `${conventionWorkBranch(feature)}:${base}`]);
+  return { ok: true };
+}
+
 /**
  * Delivered short-circuit: when the log already folds to `delivered`, skip
  * setup/gate/prepare/waves and only finish publishing. An unreadable log is not
@@ -1966,11 +2001,14 @@ function republishDeliveredBranch({ sh, repoRoot, feature }) {
 async function deliveredShortCircuit({ ctx, sh, repoRoot, feature }) {
   const read = readResumeHistory({ feature, repoRoot, sh });
   if (!read.ok || phaseOf(read.history) !== DELIVERED_PHASE) return null;
+  const landed = lastDeliveryMarkerType(read.history) === LANDED_MARKER;
   let outcome;
   try {
-    outcome = worktreeEnabled()
-      ? republishDeliveredBranch({ sh, repoRoot, feature })
-      : await rerunMainAfterPr({ ctx, sh, repoRoot, feature });
+    if (worktreeEnabled()) {
+      outcome = landed ? republishLandedBranch({ sh, repoRoot, feature }) : republishDeliveredBranch({ sh, repoRoot, feature });
+    } else {
+      outcome = await rerunMainAfterPr({ ctx, sh, repoRoot, feature, landed });
+    }
   } catch (err) {
     outcome = { ok: false, reason: sanitizeErrorMessage(err?.message ?? String(err)) };
   }
@@ -2130,7 +2168,7 @@ function validateDeliverRequest(argv) {
  * Pre-setup phase 2: config load, agent selection, failed-attempts cap, config
  * and hooks-directory validation. Nothing here creates a worktree or an event.
  *
- * @returns {Promise<{ code: number } | { selection: object, model: string|undefined, failedCap: object, settings: object }>}
+ * @returns {Promise<{ code: number } | { selection: object, model: string|undefined, failedCap: object, settings: object, land: boolean }>}
  */
 async function resolveDeliverSettings(ctx, repoRoot, parsed) {
   // Adapter selection. The environment (RAD_AGENT / RAD_AGENT_CMD) wins outright
@@ -2169,7 +2207,12 @@ async function resolveDeliverSettings(ctx, repoRoot, parsed) {
     );
     return { code: USAGE_EXIT_CODE };
   }
-  return { selection, model, failedCap, settings };
+  const land = resolveLand(settings, process.env);
+  if (!land.ok) {
+    process.stderr.write(`rad deliver: ${land.error}\n`);
+    return { code: USAGE_EXIT_CODE };
+  }
+  return { selection, model, failedCap, settings, land: land.value };
 }
 
 /** The `{model}` placeholder a command cmd must carry for a model to apply. */
@@ -2263,7 +2306,9 @@ function buildDeliverRun({ ctx, sh, repoRoot, feature, cfg, mode }) {
   const workBranch = resolveWorkBranch(setup, planCtx, feature);
   const scriptCtx = makeScriptCtx({ sh, repoRoot, root, feature, branch: workBranch, state });
   const port = buildPreparePort({ ctx, sh, repoRoot, root, feature, workBranch });
-  const finishPort = port.code === undefined ? buildFinishPort({ ctx, sh, root, feature, workBranch }) : port;
+  const finishPort = port.code === undefined
+    ? buildFinishPort({ ctx, sh, repoRoot, root, feature, workBranch, land: cfg.land })
+    : port;
   if (finishPort.code !== undefined) {
     // Before the spine, like a setup failure: keep the worktree for inspection.
     if (worktree) preserveAfterSetupFailure(worktree, feature, root);
@@ -2275,6 +2320,7 @@ function buildDeliverRun({ ctx, sh, repoRoot, feature, cfg, mode }) {
   return {
     feature, state, matrix, runWave, port, finishPort, sh, repoRoot, root, scriptCtx, now, runHooks,
     tokenBudget, planCtx, failedCap: cfg.failedCap, resume, worktree, workBranch, agent: deliverAgent(ctx, cfg),
+    land: cfg.land, landBase: finishPort.landBase,
   };
 }
 
@@ -2348,6 +2394,8 @@ function buildSpineArgs(run) {
     // Adapter kind + run-default model, tagged onto each wave-attempt; null
     // (an injected runWave) records no `agent` key.
     agent: run.agent,
+    // Land is opt-in; a false flag leaves the call exactly today's.
+    ...(run.land ? { land: true, ...(run.landBase ? { landBase: run.landBase } : {}) } : {}),
   };
 }
 
@@ -2385,8 +2433,9 @@ function reportDeliverOutcome(result, evidence, run) {
     // Never fails the verb (offline-fail-safe). Worktree mode pushes the branch it
     // isolated; otherwise the plan's `Branch:` header is canonical, else rad/<feature>.
     bestEffortSyncPush(repoRoot, workBranch, sh);
+    const landed = result.landed ? ` landed base=${result.landed.base} head=${result.landed.head}` : '';
     process.stdout.write(
-      `rad deliver: ok feature=${feature} waves=${result.waves} status=complete\n`,
+      `rad deliver: ok feature=${feature} waves=${result.waves} status=complete${landed}\n`,
     );
     return 0;
   }
