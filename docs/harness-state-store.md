@@ -62,7 +62,7 @@ interface ArtifactStore {
 
 type Event = {
   feature: string
-  type:    string        // 'plan-created' | 'approved' | 'wave-complete' | 'pr-opened' | …
+  type:    string        // 'plan-created' | 'approved' | 'wave-complete' | 'pr-opened' | 'landed' | …
   actor:   string        // WHO the event is attributed to (e.g. the architect)
   ts:      string         // passed in by the caller; the store never calls Date.now()
   recordedBy?: string    // WHO physically ran the command, if not `actor` (see proxy approval)
@@ -118,6 +118,13 @@ questions, and a robust state machine needs both. So `append()` runs a
 `validateTransition(event, currentState)` check first and **throws rather than
 writes** on an illegal move. Examples of illegal moves that should never reach
 the log:
+
+Delivery-marker event types and the phase each folds to:
+
+| Event type | Phase | Notes |
+|------------|-------|-------|
+| `pr-opened` | `delivered` | the deliver PR was opened |
+| `landed` | `delivered` | a plain append, emitted only when `settings.land` is on; treated exactly like `pr-opened` by the folds, the transition rule and the metrics |
 
 - any event after a terminal `done`/`delivered` event for the feature — except
   an `approved` re-approval after `delivered` (#228): it is legal, rules (d)
