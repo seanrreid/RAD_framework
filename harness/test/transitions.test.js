@@ -139,3 +139,28 @@ test('validateTransition tolerates empty / missing currentState', () => {
   assert.doesNotThrow(() => validateTransition(ev('research-created'), {}));
   assert.doesNotThrow(() => validateTransition(ev('research-created'), undefined));
 });
+
+// ─── `landed` is terminal exactly like `pr-opened` (AC#3, characterization) ───
+
+test('after landed: re-approval with a changed fingerprint is legal', () => {
+  const history = [arch('a'), ev('landed')];
+  assert.doesNotThrow(() => validateTransition(arch('b'), { history }));
+});
+
+test('after landed: identical or absent fingerprint is a duplicate', () => {
+  const history = [arch('a'), ev('landed')];
+  assert.throws(() => validateTransition(arch('a'), { history }), (e) => e.rule === 'duplicate-approved');
+  assert.throws(() => validateTransition(arch(undefined), { history }), (e) => e.rule === 'duplicate-approved');
+});
+
+test('after landed: every other event type is refused as after-terminal', () => {
+  const history = [arch('a'), ev('landed')];
+  for (const type of ['wave-attempt', 'wave-complete', 'deliver-started', 'pr-opened', 'landed', 'architecture-approved', 'done']) {
+    assert.throws(() => validateTransition(ev(type, { role: 'architect' }), { history }), (e) => e.rule === 'after-terminal', type);
+  }
+});
+
+test('after landed: re-approval after done is still rejected', () => {
+  const history = [arch('a'), ev('landed'), ev('done')];
+  assert.throws(() => validateTransition(arch('b'), { history }), (e) => e.rule === 'after-terminal');
+});
