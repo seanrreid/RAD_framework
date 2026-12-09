@@ -262,6 +262,16 @@ job:
 Delivery needs `agent:` set (`rad config init --agent claude|codex`); without it
 the command exits 2.
 
+**Optional landing (off by default).** With `RAD_LAND=1` (or `settings.land: true`
+in `.rad/config.yml`), step 4 runs `scripts/land.sh` instead of opening a PR for
+a `Tier: light` plan that touches nothing under `.rad/`, `harness/` or `scripts/`:
+it verifies, merges the base in, and pushes the tip to the default branch as a
+fast-forward, then the run commits `record landed` and prints
+`landed base=<sha> head=<sha>`. `land.sh` exit `3` (not eligible) falls back to
+the normal deliver PR; any other failure stops the run `finish-failed`. If the
+landed push succeeded but publishing the `landed` event did not, re-run
+`rad deliver <feature>`. Details: [`harness-state-store.md`](harness-state-store.md).
+
 **During execution:** retries, stop rules, the token budget, hooks and the
 doom-loop breaker are harness behavior (`harness/spine.js`,
 `harness/matrix.yaml`), not something you steer wave by wave. The run's record is

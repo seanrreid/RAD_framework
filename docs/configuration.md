@@ -93,6 +93,16 @@ instead of exporting the env var on every machine. Three keys are supported:
 non-empty value is an error, never read as false. `harness/config.js` exports
 `resolveLand(settings, env)` for the resolution.
 
+**Land is off by default.** When on, `rad deliver` runs `scripts/land.sh` in
+place of `open-pr.sh` and pushes the work branch straight to the default branch
+as a fast-forward, with no PR. Only a `Tier: light` plan whose declared paths
+are all outside `.rad/`, `harness/` and `scripts/` is eligible. `land.sh` exit
+`0` is landed, exit `3` (not eligible) falls back to the deliver PR, and any
+other exit stops the run `finish-failed`. A malformed `RAD_LAND` makes
+`rad deliver` exit 2 before any event is appended. See
+[`harness-state-store.md`](harness-state-store.md) for the event sequence and
+recovery.
+
 Precedence, for each key: the env var when set and non-empty → `settings.<key>`
 in `.rad/config.yml` → the built-in default. An empty env var counts as unset.
 A missing `.rad/config.yml` means no settings (the default applies). An

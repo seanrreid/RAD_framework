@@ -126,6 +126,27 @@ Delivery-marker event types and the phase each folds to:
 | `pr-opened` | `delivered` | the deliver PR was opened |
 | `landed` | `delivered` | a plain append, emitted only when `settings.land` is on; treated exactly like `pr-opened` by the folds, the transition rule and the metrics |
 
+**The landed path.** Land is off by default. When on, after the post-checks
+and `beforePr` the spine runs `scripts/land.sh` in place of `open-pr.sh`, so the
+post-check tail is `check-scope, beforePr, land.sh, afterLand`. `land.sh`
+exit codes: `0` with a final stdout line `landed base=<sha> head=<sha>` appends
+`landed` with `data: { base, head }` (no `pr-opened`, no PR); `3` (not eligible)
+falls back to `open-pr.sh` and `pr-opened` in the same run, with no `landed`;
+anything else non-zero, or exit `0` without a parseable `landed` line, stops
+`finish-failed` with the reason in `detail` (an unparseable exit `0` may already
+have pushed, so the stop names the base branch to inspect) and appends neither
+marker.
+
+`afterLand` commits `events.jsonl` and the execution logs with the subject
+`record landed` and pushes to the default branch with a plain fast-forward push
+(never forced, no `review` label). If that step fails the run is delivered but
+unpublished: the `landed` marker is already the last event, nothing is appended
+after it, and the failure is reported only in the result. The code is already on
+the base branch, so recovery is to re-run `rad deliver <feature>`; a delivered
+re-run whose marker is `landed` re-runs the land publish step, not the PR
+publish step. `rad record-pr` refuses once any delivery marker, `landed`
+included, is in the history.
+
 - any event after a terminal `done`/`delivered` event for the feature — except
   an `approved` re-approval after `delivered` (#228): it is legal, rules (d)
   (changed fingerprint required) and (e) (frozen role) still apply, and the phase
