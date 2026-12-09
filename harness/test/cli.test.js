@@ -540,7 +540,7 @@ test('AC#1 (gate) — --stdin path: empty stdin fails closed → non-zero exit',
 
 const DELIVER_FEATURE = 'stop-feature';
 /** Env knobs these tests control; saved and restored around each run. */
-const DELIVER_ENV_KEYS = ['RAD_MAX_FAILED_ATTEMPTS', 'RAD_WORKTREE', 'RAD_TOKEN_BUDGET', 'RAD_SYNC', 'RAD_HOOKS_DIR'];
+const DELIVER_ENV_KEYS = ['RAD_MAX_FAILED_ATTEMPTS', 'RAD_WORKTREE', 'RAD_TOKEN_BUDGET', 'RAD_SYNC', 'RAD_HOOKS_DIR', 'RAD_LAND'];
 
 /** A two-wave plan doc body; `extra` appends body text (changes the fingerprint). */
 function twoWavePlanText(extra = '') {
@@ -732,6 +732,7 @@ function recordingFinish(order, { before = { ok: true, data: {} }, after = { ok:
   return {
     beforePr: async () => { order.push('beforePr'); return before; },
     afterPr: async () => { order.push('afterPr'); return after; },
+    afterLand: async () => { order.push('afterLand'); return after; },
   };
 }
 
@@ -786,7 +787,7 @@ test('deliver finish — afterPr ok:false → exit 1 finish-failed, pr-opened is
 });
 
 /** Seed a plan whose log already folds to `delivered` (approved → deliver-started → pr-opened). */
-function seedDeliveredPlan(repoRoot, planText = twoWavePlanText()) {
+function seedDeliveredPlan(repoRoot, planText = twoWavePlanText(), marker = 'pr-opened') {
   const planFile = join(repoRoot, '.agents', 'plans', `${DELIVER_FEATURE}.md`);
   mkdirSync(dirname(planFile), { recursive: true });
   writeFileSync(planFile, planText, 'utf8');
@@ -794,13 +795,13 @@ function seedDeliveredPlan(repoRoot, planText = twoWavePlanText()) {
   return writeEventLog(repoRoot, DELIVER_FEATURE, [
     { ...approvedEvent(DELIVER_FEATURE), data: { fingerprint: planFingerprint(planText).hash } },
     at('deliver-started'),
-    at('pr-opened'),
+    at(marker),
   ]);
 }
 
 /** Run a delivered-rerun case: asserts no wave runs and the log is untouched. */
 async function runDeliveredRerun(repoRoot, opts) {
-  const logFile = seedDeliveredPlan(repoRoot, opts.planText);
+  const logFile = seedDeliveredPlan(repoRoot, opts.planText, opts.marker);
   const before = readFileSync(logFile, 'utf8');
   let waves = 0;
   const out = await runDeliverCaptured({
@@ -867,6 +868,133 @@ test('deliver delivered short-circuit — a failed push exits 1 with the reason'
     assert.match(stderr, /^rad deliver: .*push failed: .*remote rejected/m);
     assert.doesNotMatch(stdout, /already delivered/);
     assert.ok(!sh.calls.some((c) => c[0].endsWith('rad-label.sh')), 'no label after a failed push');
+  });
+});
+
+const LAND_BASE_SHA = 'a'.repeat(40);
+const LAND_HEAD_SHA = 'b'.repeat(40);
+
+/** An okSh that records land.sh/open-pr.sh calls into `order` and answers land.sh with `land`. */
+function landRecordingSh(order, land, calls = []) {
+  return (file, args, opts) => {
+    if (String(file).endsWith('land.sh')) { order.push('land'); calls.push(args); return land; }
+    if (String(file).endsWith('open-pr.sh')) order.push('open-pr');
+    return okSh(file, args, opts);
+  };
+}
+
+const LANDED_OUT = { status: 0, stdout: `noise\nlanded base=${LAND_BASE_SHA} head=${LAND_HEAD_SHA}\n`, stderr: '' };
+
+test('deliver land AC#7 — land on: land.sh replaces open-pr.sh, landed event, output names the shas', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const { logFile } = seedApprovedTwoWavePlan(repoRoot);
+    const order = [];
+    const calls = [];
+    const { code, stdout, stderr } = await runDeliverCaptured({
+      repoRoot, env: { RAD_LAND: '1' }, sh: landRecordingSh(order, LANDED_OUT, calls),
+      runWave: async () => ({ outcome: 'success' }), finish: recordingFinish(order),
+    });
+    assert.equal(code, 0, `expected exit 0; stderr:\n${stderr}`);
+    assert.deepEqual(order, ['beforePr', 'land', 'afterLand']);
+    assert.deepEqual(calls[0].slice(0, 1), ['--plan'], 'land.sh gets --plan');
+    assert.match(calls[0][1], /\.agents\/plans\/.*\.md$/);
+    const events = readLog(logFile);
+    assert.deepEqual(events.find((e) => e.type === 'landed')?.data, { base: LAND_BASE_SHA, head: LAND_HEAD_SHA });
+    assert.ok(!events.some((e) => e.type === 'pr-opened'));
+    assert.match(stdout, new RegExp(`landed base=${LAND_BASE_SHA} head=${LAND_HEAD_SHA}`));
+  });
+});
+
+test('deliver land AC#3 — land.sh exit 3 falls back to open-pr.sh and pr-opened in the same run', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const { logFile } = seedApprovedTwoWavePlan(repoRoot);
+    const order = [];
+    const { code, stdout, stderr } = await runDeliverCaptured({
+      repoRoot, env: { RAD_LAND: '1' }, sh: landRecordingSh(order, { status: 3, stdout: '', stderr: 'not eligible' }),
+      runWave: async () => ({ outcome: 'success' }), finish: recordingFinish(order),
+    });
+    assert.equal(code, 0, `expected exit 0; stderr:\n${stderr}`);
+    assert.deepEqual(order, ['beforePr', 'land', 'open-pr', 'afterPr']);
+    const events = readLog(logFile);
+    assert.ok(events.some((e) => e.type === 'pr-opened'));
+    assert.ok(!events.some((e) => e.type === 'landed'));
+    assert.doesNotMatch(stdout, /landed base=/);
+  });
+});
+
+test('deliver land AC#7 — land off or absent never runs land.sh and prints no landed text', async () => {
+  await withTempRepo(async (repoRoot) => {
+    seedApprovedTwoWavePlan(repoRoot);
+    const order = [];
+    const { code, stdout } = await runDeliverCaptured({
+      repoRoot, env: { RAD_LAND: '0' }, sh: landRecordingSh(order, LANDED_OUT),
+      runWave: async () => ({ outcome: 'success' }), finish: recordingFinish(order),
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(order, ['beforePr', 'open-pr', 'afterPr']);
+    assert.doesNotMatch(stdout, /landed base=/);
+  });
+});
+
+test('deliver land AC#7 — an invalid RAD_LAND exits 2 before any setup', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const { logFile } = seedApprovedTwoWavePlan(repoRoot);
+    const { code, stderr } = await runDeliverCaptured({
+      repoRoot, env: { RAD_LAND: 'maybe' }, runWave: async () => ({ outcome: 'success' }),
+    });
+    assert.equal(code, 2);
+    assert.match(stderr, /RAD_LAND must be one of/);
+    assert.ok(!readLog(logFile).some((e) => e.type === 'deliver-started'));
+  });
+});
+
+test('script args — land.sh is mapped; --base only when a base resolves', () => {
+  assert.ok(SCRIPT_ARG_KEYS.includes('scripts/land.sh'));
+  const { sh, calls } = recordingSh();
+  makeSpineScriptPort({ sh, repoRoot: '/r', root: '/r', scriptCtx: { planPath: '/r/p.md', baseArgs: () => ['main'] } })('scripts/land.sh', 'f');
+  makeSpineScriptPort({ sh, repoRoot: '/r', root: '/r', scriptCtx: { planPath: '/r/p.md', baseArgs: () => [] } })('scripts/land.sh', 'f');
+  assert.deepEqual(calls[0].args, ['--plan', '/r/p.md', '--base', 'main']);
+  assert.deepEqual(calls[1].args, ['--plan', '/r/p.md']);
+});
+
+test('deliver delivered short-circuit — a landed marker re-runs afterLand, not afterPr', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const order = [];
+    const { code, stdout, stderr } = await runDeliveredRerun(repoRoot, { marker: 'landed', finish: recordingFinish(order) });
+    assert.equal(code, 0, `expected exit 0; stderr:\n${stderr}`);
+    assert.match(stdout, /already delivered/);
+    assert.deepEqual(order, ['afterLand']);
+  });
+});
+
+test('deliver delivered short-circuit — worktree mode, landed marker, rejected push exits 1 with the reason', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const inner = deliveredMainSh({ push: 1 });
+    const logPath = join(repoRoot, '.agents', 'state', DELIVER_FEATURE, 'events.jsonl');
+    // Worktree mode reads the delivered history from the work-branch tip (git show), not the main checkout.
+    const sh = (file, args, opts) => {
+      if (file === 'git' && args[0] === 'show' && String(args[1]).endsWith('events.jsonl')) {
+        inner.calls.push([String(file), ...args]);
+        return { status: 0, stdout: readFileSync(logPath, 'utf8'), stderr: '' };
+      }
+      return inner(file, args, opts);
+    };
+    sh.calls = inner.calls;
+    const { code, stdout, stderr } = await runDeliveredRerun(repoRoot, { marker: 'landed', env: { RAD_WORKTREE: '1' }, sh, finish: null });
+    assert.equal(code, 1, `expected exit 1; stderr:\n${stderr}`);
+    assert.match(stderr, /^rad deliver: .*remote rejected/m);
+    assert.doesNotMatch(stdout, /already delivered/);
+    assert.ok(sh.calls.some((c) => c[0] === 'git' && c[1] === 'push'), 'the landed publish attempted a push');
+    assert.ok(!sh.calls.some((c) => c[0].endsWith('rad-label.sh')), 'no review label on a landed re-run');
+  });
+});
+
+test('deliver delivered short-circuit — a failed afterLand exits 1 with the reason and appends nothing', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const finish = recordingFinish([], { after: { ok: false, detail: 'push rejected' } });
+    const { code, stderr } = await runDeliveredRerun(repoRoot, { marker: 'landed', finish });
+    assert.equal(code, 1);
+    assert.match(stderr, /push rejected/);
   });
 });
 

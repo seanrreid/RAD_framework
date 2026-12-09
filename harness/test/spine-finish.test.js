@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deliverSpine } from '../spine.js';
+import { deliverSpine, parseLandedLine } from '../spine.js';
 import { loadMatrix } from '../matrix.js';
 import { classifyStop } from '../stops.js';
 
@@ -61,13 +61,20 @@ async function run(withCalls = () => ({})) {
 
 /** A finish port whose steps record into `calls` and return the given result
  * (or throw it, when it is an Error). */
-function makeFinish(calls, { before = { ok: true, data: {} }, after = { ok: true, data: {} } }) {
+function makeFinish(
+  calls,
+  { before = { ok: true, data: {} }, after = { ok: true, data: {} }, afterLand = { ok: true, data: {} } },
+) {
   const step = (name, outcome) => async () => {
     calls.push(name);
     if (outcome instanceof Error) throw outcome;
     return outcome;
   };
-  return { beforePr: step('beforePr', before), afterPr: step('afterPr', after) };
+  return {
+    beforePr: step('beforePr', before),
+    afterPr: step('afterPr', after),
+    afterLand: step('afterLand', afterLand),
+  };
 }
 
 const runWithFinish = (opts = {}) => run((calls) => ({ finish: makeFinish(calls, opts) }));
@@ -153,4 +160,90 @@ test('finish-failed decision renders detail, and `unknown` when detail is missin
       'finishing the run failed: unknown; re-run rad deliver to finish',
     );
   }
+});
+
+// ---- land path ----------------------------------------------------------
+
+const LAND = 'scripts/land.sh';
+const BASE_SHA = 'a'.repeat(40);
+const HEAD_SHA = 'b'.repeat(40);
+const LANDED_LINE = `landed base=${BASE_SHA} head=${HEAD_SHA}`;
+
+/** Run with land on; `landResult` is what the stubbed land.sh returns. */
+function runLand(landResult, extra = {}) {
+  return run((calls) => ({
+    land: true,
+    landBase: 'main',
+    finish: makeFinish(calls, extra.finishOpts ?? {}),
+    sh: (script) => {
+      calls.push(script);
+      return script === LAND ? landResult : { status: 0 };
+    },
+  }));
+}
+
+test('land on, exit 0 + landed line → tail, landed event data, no open-pr, no pr-opened', async () => {
+  const { result, state, calls, types } = await runLand({ status: 0, stdout: `noise\n${LANDED_LINE}\n` });
+  assert.deepEqual(postCheckTail(calls), [CHECK_SCOPE, 'beforePr', LAND, 'afterLand']);
+  assert.ok(!calls.includes(OPEN_PR));
+  assert.ok(!types.includes('pr-opened'));
+  const landed = lastOf(state);
+  assert.equal(landed.type, 'landed');
+  assert.deepEqual(landed.data, { base: BASE_SHA, head: HEAD_SHA });
+  assert.deepEqual(result, { ok: true, waves: 2, landed: { base: BASE_SHA, head: HEAD_SHA } });
+});
+
+test('land on, exit 3 → open-pr runs and pr-opened appended as today; no landed', async () => {
+  const { result, state, calls, types } = await runLand({ status: 3, stdout: '' });
+  assert.deepEqual(postCheckTail(calls), [CHECK_SCOPE, 'beforePr', LAND, OPEN_PR, 'afterPr']);
+  assert.ok(!types.includes('landed'));
+  assert.equal(lastOf(state).type, 'pr-opened');
+  assert.deepEqual(result, { ok: true, waves: 2 });
+});
+
+test('land on, other non-zero → finish-failed, no landed/pr-opened/open-pr', async () => {
+  const { result, state, calls, types } = await runLand({ status: 1, stdout: '', stderr: 'push rejected' });
+  assert.equal(result.stopped, FINISH_FAILED);
+  assert.match(result.detail, /land\.sh exited 1: push rejected/);
+  assert.ok(!calls.includes(OPEN_PR));
+  assert.ok(!types.includes('landed') && !types.includes('pr-opened'));
+  assert.equal(lastOf(state).type, 'deliver-stopped');
+  assert.equal(lastOf(state).data.detail, result.detail);
+});
+
+for (const [label, stdout] of [
+  ['empty', ''],
+  ['garbled', 'landed base=zzz head=yyy'],
+  ['short sha', `landed base=${'a'.repeat(39)} head=${HEAD_SHA}`],
+  ['landed line not last', `${LANDED_LINE}\ntrailing noise`],
+  ['undefined', undefined],
+]) {
+  test(`land on, exit 0 with ${label} stdout → finish-failed naming the base branch`, async () => {
+    const { result, calls, types } = await runLand({ status: 0, stdout });
+    assert.equal(result.stopped, FINISH_FAILED);
+    assert.match(result.detail, /push may already have happened/);
+    assert.match(result.detail, /main/);
+    assert.ok(!calls.includes(OPEN_PR));
+    assert.ok(!types.includes('landed') && !types.includes('pr-opened'));
+  });
+}
+
+test('afterLand failure → finish-failed with afterPr:true, nothing appended after landed', async () => {
+  const { result, state } = await runLand(
+    { status: 0, stdout: LANDED_LINE },
+    { finishOpts: { afterLand: { ok: false, detail: 'push rejected' } } },
+  );
+  assert.deepEqual(result, { ok: false, stopped: FINISH_FAILED, detail: 'push rejected', reason: 'push rejected', afterPr: true });
+  assert.equal(lastOf(state).type, 'landed');
+});
+
+test('land off (default) never calls land.sh', async () => {
+  const { calls } = await runWithFinish();
+  assert.ok(!calls.includes(LAND));
+});
+
+test('parseLandedLine: final line only, trailing newline ok, non-string null', () => {
+  assert.deepEqual(parseLandedLine(`x\n${LANDED_LINE}\n\n`), { base: BASE_SHA, head: HEAD_SHA });
+  assert.equal(parseLandedLine(null), null);
+  assert.equal(parseLandedLine(''), null);
 });

@@ -112,6 +112,12 @@ async function approve(root) {
 }
 
 /** Append hand-built history events (a spine run that stopped, or one that opened its PR). */
+/** Append raw event lines, bypassing the store's transition checks (to build impossible-by-store histories). */
+function appendRaw(root, types) {
+  const lines = types.map((type) => JSON.stringify({ feature: SLUG, type, actor: 'harness' })).join('\n');
+  writeFileSync(join(root, EVENTS_REL), `${readFileSync(join(root, EVENTS_REL), 'utf8')}${lines}\n`);
+}
+
 function appendEvents(root, types) {
   const { sh } = makeSh(root);
   const state = createGitStateStore({ repoRoot: root, sh });
@@ -167,7 +173,34 @@ test('refused: a pr-opened already follows the last deliver-started', async () =
   await withRepo(async ({ root }) => {
     await approve(root);
     appendEvents(root, ['deliver-started', 'pr-opened']);
-    await assertRefused(root, [SLUG, '--pr', String(PR)], /already records a pr-opened/);
+    await assertRefused(root, [SLUG, '--pr', String(PR)], /already records a delivery marker/);
+  });
+});
+
+test('refused: a landed marker follows the last deliver-started', async () => {
+  await withRepo(async ({ root }) => {
+    await approve(root);
+    appendEvents(root, ['deliver-started', 'landed']);
+    await assertRefused(root, [SLUG, '--pr', String(PR)], /already records a delivery marker \(pr-opened or landed\)/);
+  });
+});
+
+test('refused: landed alongside a matching hand-finished pr-opened', async () => {
+  await withRepo(async ({ root }) => {
+    await approve(root);
+    assert.equal((await run(root, [SLUG, '--pr', String(PR)])).code, 0);
+    appendRaw(root, ['landed']);
+    await assertRefused(root, [SLUG, '--pr', String(PR)], /already records a delivery marker/);
+  });
+});
+
+test('deliver-started with no delivery marker yet → proceeds', async () => {
+  await withRepo(async ({ root }) => {
+    await approve(root);
+    appendEvents(root, ['deliver-started']);
+    const r = await run(root, [SLUG, '--pr', String(PR)]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(prOpened(root).length, 1);
   });
 });
 
@@ -238,7 +271,7 @@ test('a different PR number after a recorded one is refused, not appended', asyn
   await withRepo(async ({ root }) => {
     await approve(root);
     assert.equal((await run(root, [SLUG, '--pr', String(PR)])).code, 0);
-    await assertRefused(root, [SLUG, '--pr', '99'], /already records a pr-opened/);
+    await assertRefused(root, [SLUG, '--pr', '99'], /already records a delivery marker/);
   });
 });
 

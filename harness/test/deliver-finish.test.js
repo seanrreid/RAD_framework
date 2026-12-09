@@ -105,9 +105,9 @@ async function capture(fn) {
   }
 }
 
-async function finish(root, step) {
+async function finish(root, step, extra = {}) {
   const { sh, calls } = makeSh(root);
-  const port = makeFinishPort({ sh, root, feature: SLUG, planPath: PLAN_REL, workBranch: BRANCH });
+  const port = makeFinishPort({ sh, root, feature: SLUG, planPath: PLAN_REL, workBranch: BRANCH, ...extra });
   const { result, stdout } = await capture(port[step]);
   return { result, stdout, calls };
 }
@@ -345,4 +345,79 @@ test('afterPr commits and pushes the execution log with events (AC#2)', async ()
     assert.equal(remoteHead(origin), head(root));
     assert.equal(git(root, ['status', '--porcelain']).stdout, '');
   });
+});
+
+// ---- afterLand (the landed path) ----------------------------------------
+
+const baseHead = (origin) => git(origin, ['rev-parse', `refs/heads/${BASE}`]).stdout;
+const FORCE_ARG = /^(--force|--force-with-lease.*|-f|\+.*)$/;
+
+/** Land the work branch on origin's base as land.sh would: a fast-forward push. */
+function simulateLand(root) {
+  assert.equal(git(root, ['push', '-q', 'origin', `HEAD:${BASE}`]).status, 0);
+}
+
+test('afterLand commits events with subject "record landed", ff-pushes to base, no label', async () => {
+  await withRepo(async ({ root, origin }) => {
+    simulateLand(root);
+    appendEvent(root, 'landed');
+    const { result, calls } = await finish(root, 'afterLand', { baseBranch: BASE });
+    assert.deepEqual(result, { ok: true, data: { committed: true, pushed: true } });
+    assert.equal(subject(root), `deliver(${SLUG}): record landed`);
+    assert.deepEqual(changedFiles(root), [EVENTS_REL]);
+    assert.equal(baseHead(origin), head(root));
+    assert.deepEqual(labelCalls(calls), [], 'no review label: no PR exists');
+  });
+});
+
+test('afterLand never passes a force option to git push', async () => {
+  await withRepo(async ({ root }) => {
+    simulateLand(root);
+    appendEvent(root, 'landed');
+    const { calls } = await finish(root, 'afterLand', { baseBranch: BASE });
+    const pushes = calls.filter((c) => c.file === 'git' && c.args[0] === 'push');
+    assert.equal(pushes.length, 1);
+    assert.deepEqual(pushes[0].args, ['push', '-q', 'origin', `HEAD:${BASE}`]);
+    assert.ok(!pushes[0].args.some((a) => FORCE_ARG.test(a)));
+  });
+});
+
+test('afterLand push rejected → ok:false naming the base branch, remote unchanged', async () => {
+  await withRepo(async ({ root, origin }) => {
+    simulateLand(root);
+    // Someone else advances base so HEAD is no longer a fast-forward of it.
+    const other = join(root, '..', 'other');
+    git(root, ['clone', '-q', origin, other]);
+    for (const [k, v] of IDENTITY) git(other, ['config', k, v]);
+    writeFileSync(join(other, 'x.txt'), 'x\n');
+    git(other, ['add', 'x.txt']);
+    git(other, ['commit', '-q', '-m', 'diverge']);
+    assert.equal(git(other, ['push', '-q', 'origin', `HEAD:${BASE}`]).status, 0);
+    const advanced = baseHead(origin);
+    appendEvent(root, 'landed');
+    const { result } = await finish(root, 'afterLand', { baseBranch: BASE });
+    assert.equal(result.ok, false);
+    assert.match(result.detail, new RegExp(`pushing the landed records to ${BASE} failed`));
+    assert.equal(baseHead(origin), advanced);
+  });
+});
+
+test('afterLand with no events log fails closed', async () => {
+  await withRepo(async ({ root }) => {
+    const { result } = await finish(root, 'afterLand', { baseBranch: BASE });
+    assert.equal(result.ok, false);
+    assert.match(result.detail, /events\.jsonl is missing; landed cannot be published/);
+  }, { events: false });
+});
+
+test('afterLand without a baseBranch option fails closed; afterPr message still names pr-opened', async () => {
+  await withRepo(async ({ root }) => {
+    const land = await finish(root, 'afterLand');
+    assert.equal(land.result.ok, false);
+    assert.match(land.result.detail, /baseBranch is required/);
+  });
+  await withRepo(async ({ root }) => {
+    const pr = await finish(root, 'afterPr');
+    assert.match(pr.result.detail, /pr-opened cannot be published/);
+  }, { events: false });
 });

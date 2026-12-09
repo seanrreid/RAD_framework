@@ -15,8 +15,14 @@
  * Safe to repeat: each step checks before it acts, so a rerun with nothing new
  * commits nothing, pushes nothing, and only re-applies the label.
  *
- * afterPr runs after the spine has recorded pr-opened, so its failure is never
- * an event in the spine — it comes back as `{ ok: false, detail }` for the
+ * afterLand (the landed path, in place of afterPr): same refusal check, then
+ * commit the events log and execution logs with subject `record landed` and push
+ * HEAD to the base branch with a plain fast-forward push — never forced, and no
+ * `review` label (no PR exists). A rerun with nothing new commits nothing and
+ * the push is then a no-op.
+ *
+ * afterPr and afterLand run after the spine has recorded the delivery marker
+ * (pr-opened / landed), so a failure is never an event in the spine — it comes back as `{ ok: false, detail }` for the
  * caller to report. Every git call is an args array through the injected `sh`.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +36,8 @@ const COMPLETED_AT = 'Completed-At';
 const REVIEW_LABEL = 'review';
 const PUBLISH_VERB = 'rad deliver';
 const OK_EXIT = 0;
+const PR_OPENED = 'pr-opened';
+const LANDED = 'landed';
 const REQUIRED_STRINGS = ['root', 'feature', 'planPath', 'workBranch'];
 /** Where the run's execution logs live, relative to the run root. */
 const EXECUTION_LOG_DIR = '.agents/logs';
@@ -127,13 +135,49 @@ function runBeforePr(opts) {
   return publish(opts, paths, 'mark plan complete', text);
 }
 
-function runAfterPr(opts) {
+/** Refuse unless HEAD is ready, and return the events log + execution logs to publish. */
+function markerPaths(opts, marker) {
   requireReady(opts);
   const events = eventsPath(opts.feature);
-  // pr-opened was just recorded, so a missing log is an anomaly: fail closed.
-  if (!existsSync(join(opts.root, events))) throw new FinishStop(`${events} is missing; pr-opened cannot be published`);
-  const paths = [events, ...executionLogPaths(opts.root, opts.feature)];
-  return publish(opts, paths, 'record pr-opened', readPlan(opts.root, opts.planPath));
+  // The marker was just recorded, so a missing log is an anomaly: fail closed.
+  if (!existsSync(join(opts.root, events))) throw new FinishStop(`${events} is missing; ${marker} cannot be published`);
+  return [events, ...executionLogPaths(opts.root, opts.feature)];
+}
+
+function runAfterPr(opts) {
+  const paths = markerPaths(opts, PR_OPENED);
+  return publish(opts, paths, `record ${PR_OPENED}`, readPlan(opts.root, opts.planPath));
+}
+
+/** Run one git call through `sh`; a non-zero exit becomes a FinishStop naming `what`. */
+function gitOrFinishStop(opts, args, what) {
+  const res = opts.sh('git', args, { cwd: opts.root });
+  if (res.status !== OK_EXIT) {
+    const detail = String(res.stderr ?? res.stdout ?? '').trim();
+    throw new FinishStop(`${what} failed (git ${args[0]} exited ${res.status})${detail ? `: ${detail}` : ''}`);
+  }
+  return String(res.stdout ?? '').trim();
+}
+
+/** Commit `paths` only when they changed; returns whether it committed. */
+function commitMarkerPaths(opts, paths, message) {
+  const changed = gitOrFinishStop(opts, ['status', '--porcelain', '--', ...paths], 'checking the landed records');
+  if (changed === '') return false;
+  gitOrFinishStop(opts, ['add', '--', ...paths], 'staging the landed records');
+  gitOrFinishStop(opts, ['commit', '-q', '-m', message, '--', ...paths], 'committing the landed records');
+  return true;
+}
+
+function runAfterLand(opts) {
+  if (typeof opts.baseBranch !== 'string' || opts.baseBranch.trim() === '') {
+    throw new FinishStop('makeFinishPort: baseBranch is required to publish a landed run');
+  }
+  const paths = markerPaths(opts, LANDED);
+  const issue = planIssueNumber(readPlan(opts.root, opts.planPath));
+  const committed = commitMarkerPaths(opts, paths, finishMessage(opts.feature, `record ${LANDED}`, opts.planPath, issue));
+  // Plain fast-forward push: a rejection leaves the remote unchanged and is reported, never forced.
+  gitOrFinishStop(opts, ['push', '-q', 'origin', `HEAD:${opts.baseBranch}`], `pushing the landed records to ${opts.baseBranch}`);
+  return { committed, pushed: true };
 }
 
 /** Wrap a step: FinishStop becomes `{ ok: false, detail }`; anything else rethrows. */
@@ -160,13 +204,18 @@ function requirePortOptions(opts) {
 /**
  * Build the finish port.
  *
- * @param {{ sh: Function, root: string, feature: string, planPath: string, workBranch: string }} opts
+ * @param {{ sh: Function, root: string, feature: string, planPath: string, workBranch: string, baseBranch?: string }} opts
  *   - sh: `(cmd, args, { cwd }) => { status, stdout, stderr }`
  *   - planPath: the plan doc, relative to `root`
- * @returns {{ beforePr: () => Promise<FinishResult>, afterPr: () => Promise<FinishResult> }}
+ *   - baseBranch: the default branch afterLand pushes to (required only by afterLand)
+ * @returns {{ beforePr: () => Promise<FinishResult>, afterPr: () => Promise<FinishResult>, afterLand: () => Promise<FinishResult> }}
  *   where FinishResult is `{ ok: true, data: { committed: boolean, pushed: boolean } } | { ok: false, detail: string }`
  */
 export function makeFinishPort(opts) {
   requirePortOptions(opts);
-  return { beforePr: asPortStep(runBeforePr, opts), afterPr: asPortStep(runAfterPr, opts) };
+  return {
+    beforePr: asPortStep(runBeforePr, opts),
+    afterPr: asPortStep(runAfterPr, opts),
+    afterLand: asPortStep(runAfterLand, opts),
+  };
 }

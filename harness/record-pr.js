@@ -9,7 +9,9 @@
  *
  * Exit codes: 0 = recorded and published; 2 = refused, nothing written;
  * 1 = a publish step failed — a rerun is safe and resumes without appending a
- * second `pr-opened`. Every refusal runs before the first write. Every external
+ * second `pr-opened`. A history that already holds ANY delivery marker after
+ * the last deliver-started (`landed`, or a `pr-opened` that is not this hand-
+ * finished one) is refused: landed is as terminal as pr-opened. Every refusal runs before the first write. Every external
  * call is an args array through the injected `sh`; a `gh` failure is reported
  * with its reason, never treated as success.
  */
@@ -19,6 +21,7 @@ import process from 'node:process';
 
 import { createGitStateStore, defaultSh, isSafeFeature } from './adapters/git-state-store.js';
 import { evaluateGate } from './gates.js';
+import { isDeliveryMarker } from './events.js';
 import { publishPlanChange, requirePublishReady } from './branch-publish.js';
 import { planHeaderValue, planIssueNumber, planWorkBranch, setPlanStatus, upsertPlanHeader } from './plan-commit.js';
 
@@ -79,14 +82,21 @@ export function parseRecordPrArgs(argv) {
   return { feature, pr: Number(prArg) };
 }
 
-/** The recorded hand-finished `pr-opened` for this PR after the last deliver-started, else null. */
+/**
+ * The recorded hand-finished `pr-opened` for this PR after the last
+ * deliver-started, else null. ANY other delivery marker there (a different
+ * PR's `pr-opened`, a harness `pr-opened`, or `landed`) refuses: the run is
+ * already delivered, so there is nothing to record.
+ */
 function findRecordedPr(history, pr) {
   const events = Array.isArray(history) ? history : [];
   const start = events.map((e) => e?.type).lastIndexOf('deliver-started');
-  const after = events.slice(start + 1).filter((e) => e?.type === 'pr-opened');
+  const after = events.slice(start + 1).filter(isDeliveryMarker);
   if (after.length === 0) return null;
-  const mine = after.find((e) => e.data?.handFinished === true && e.data?.pr === pr);
-  if (!mine) throw refuse('the history already records a pr-opened after the last deliver-started; nothing to record');
+  const mine = after.find((e) => e.type === 'pr-opened' && e.data?.handFinished === true && e.data?.pr === pr);
+  if (!mine || after.some((e) => e.type === 'landed')) {
+    throw refuse('the history already records a delivery marker (pr-opened or landed) after the last deliver-started; nothing to record');
+  }
   return mine;
 }
 
