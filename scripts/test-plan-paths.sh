@@ -867,6 +867,15 @@ for p in .agents/plans/x.md .agents/skillset/x docs/.codex/x .agents/logs/x.md s
 done
 echo "✓ path_is_self_protected: .codex/ and .agents/skills/ protected; .agents/plans, .agents/skillset, docs/.codex not; existing set unchanged"
 
+# Land-excluded set (rad-land-core): exactly .rad/, harness/ and scripts/ prefixes.
+for p in harness/x.js scripts/a.sh .rad/config.yml scripts/lib/plan-paths.sh; do
+  path_is_land_excluded "$p" || fail "path_is_land_excluded: $p must be excluded"
+done
+for p in .claude/commands/x.md .agents/skills/a.md src/app.js docs/scripts/x.md src/harness/x.js ""; do
+  if path_is_land_excluded "$p"; then fail "path_is_land_excluded: [$p] must NOT be excluded"; fi
+done
+echo "✓ path_is_land_excluded: .rad/, harness/, scripts/ excluded; .claude/, .agents/skills/, ordinary and empty paths not"
+
 # ── plan_last_wave_verify: last wave number + Verify presence ───────────────
 LV_PLAN="$TMP/lastverify.md"
 lv() { plan_last_wave_verify "$LV_PLAN"; }

@@ -113,6 +113,19 @@ path_is_self_protected() {
   path_matches "$1" "$RAD_SELF_PROTECTED_PATTERN"
 }
 
+# The paths `scripts/land.sh` refuses to land (rad-land-core): a plan touching
+# these needs architect review on a PR. Deliberately narrower than
+# RAD_SELF_PROTECTED_PATTERN (no .claude/, .agents/skills/ or gates/matrix
+# yaml) — do not reuse that set here. A literal, never operator-tunable.
+readonly RAD_LAND_EXCLUDED_PATTERN='^\.rad/|^harness/|^scripts/'
+
+# path_is_land_excluded <path>
+# True (exit 0) iff <path> is under .rad/, harness/ or scripts/. An empty
+# path is not excluded (path_matches never matches empty input).
+path_is_land_excluded() {
+  path_matches "$1" "$RAD_LAND_EXCLUDED_PATTERN"
+}
+
 # Known file extensions that make an extension-only token (no directory sep)
 # look like a real cited file path. Used by plan_cited_anchors to keep prose
 # tokens like `word:12` out of the anchor set. Not operator-tunable; extend by
