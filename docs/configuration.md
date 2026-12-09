@@ -65,9 +65,10 @@ playbook_kinds: [env-knob, hook-point, event-type, severity-pattern]  # optional
 | `agent_scope_map[].roles` | list of strings | yes | At least one entry; each non-empty, non-placeholder. |
 | `capabilities` | mapping | no | Only the key `deny`; any other key is an error (`unknown key capabilities.<key>`). A non-mapping value is an error (`capabilities must be a mapping`). See [Capabilities](#capabilities). |
 | `capabilities.deny` | list of strings | no | Absent means nothing is denied. Each entry one of `fs_read`, `fs_write`, `shell`, `net`, `mcp`; anything else is an error (`capabilities.deny[<i>] is not a capability class`). A non-list is an error (`capabilities.deny must be a list`). |
-| `settings` | mapping | no | Only the keys `high_risk_patterns`, `hooks_dir`; any other key is an error (`unknown key settings.<key>`). A non-mapping value is an error (`settings must be a mapping`). See [Settings](#settings). |
+| `settings` | mapping | no | Only the keys `high_risk_patterns`, `hooks_dir`, `land`; any other key is an error (`unknown key settings.<key>`). A non-mapping value is an error (`settings must be a mapping`). See [Settings](#settings). |
 | `settings.high_risk_patterns` | string | no | Non-empty; must not contain a line break. Same meaning as `RAD_HIGH_RISK_PATTERNS`. |
 | `settings.hooks_dir` | string | no | Non-empty; must not start with `-` or contain a line break. Same meaning as `RAD_HOOKS_DIR`; resolved relative to the repo root. |
+| `settings.land` | boolean | no | `true` or `false` (default `false`); anything else is an error (`settings.land must be a boolean (true or false)`). Enables `scripts/land.sh` for light-tier plans. `RAD_LAND` overrides it. |
 | `playbook_kinds` | list of strings | no | Allowed playbook kinds. Absent means the default `env-knob`, `hook-point`, `event-type`, `severity-pattern`. Non-empty, each entry a kebab-case string (`^[a-z][a-z0-9-]*$`), no duplicates; a non-list is an error (`playbook_kinds must be a list`). Written last. See [playbooks.md](playbooks.md). |
 
 The top-level document must be a YAML mapping. Any role list (and a scope-map
@@ -80,12 +81,17 @@ architecture changes rather than editing rows by hand.
 ### Settings
 
 The optional `settings:` block lets a repo commit a value for a runtime knob
-instead of exporting the env var on every machine. Two keys are supported:
+instead of exporting the env var on every machine. Three keys are supported:
 
 | Key | Env var | Built-in default |
 |-----|---------|------------------|
 | `high_risk_patterns` | `RAD_HIGH_RISK_PATTERNS` | the pattern in [Plan Lint — High-Risk Paths](#plan-lint--high-risk-paths) |
 | `hooks_dir` | `RAD_HOOKS_DIR` | `scripts/hooks` |
+| `land` | `RAD_LAND` | `false` |
+
+`land` is a boolean. `RAD_LAND` accepts `true`/`1`/`false`/`0`; any other
+non-empty value is an error, never read as false. `harness/config.js` exports
+`resolveLand(settings, env)` for the resolution.
 
 Precedence, for each key: the env var when set and non-empty → `settings.<key>`
 in `.rad/config.yml` → the built-in default. An empty env var counts as unset.

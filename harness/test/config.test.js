@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CONFIG_PATH, PLATFORMS, loadConfig, validateConfig, getConfigValue, migrateFromClaudeMd, serializeConfig,
   settingsErrors, seedSettings, writeConfigAtomic, agentErrors, buildInitConfig, AGENT_ADAPTERS, AGENT_PRESETS,
-  DEFAULT_PLAYBOOK_KINDS, resolvePlaybookKinds,
+  DEFAULT_PLAYBOOK_KINDS, resolvePlaybookKinds, resolveLand, SETTINGS_KEYS,
 } from '../config.js';
 import { configCommand } from '../cli.js';
 
@@ -825,4 +825,54 @@ test('playbook_kinds: serialized only when set, and round trips', async () => {
   const loaded = await loadConfig(root);
   assert.equal(loaded.ok, true);
   assert.deepEqual(loaded.doc.playbook_kinds, ['env-knob', 'hook-point']);
+});
+
+// ---------------------------------------------------------------------------
+// settings.land (rad-land-core Task 1.1)
+// ---------------------------------------------------------------------------
+
+test('settings.land: true and false are valid; it is a known settings key', () => {
+  assert.ok(SETTINGS_KEYS.includes('land'));
+  assert.deepEqual(validateConfig(withSettings({ land: true })), []);
+  assert.deepEqual(validateConfig(withSettings({ land: false })), []);
+});
+
+test('settings.land: a non-boolean is rejected with a named error', () => {
+  for (const value of ['yes', 'true', 1, 0, null, [], {}, '']) {
+    assert.deepEqual(validateConfig(withSettings({ land: value })), ['settings.land must be a boolean (true or false)'],
+      JSON.stringify(value));
+  }
+});
+
+test('settings.land: serialize → load round-trips a boolean (not a string)', async () => {
+  const { text, loaded } = await roundTrip(withSettings({ land: true }));
+  assert.match(text, /\n {2}land: true\n$/);
+  assert.equal(loaded.doc.settings.land, true);
+});
+
+test('settings.land: seedSettings seeds a boolean into a config without settings', async () => {
+  const seeded = await seedSettings(serializeConfig(clone(VALID)), { land: true });
+  assert.equal(seeded.ok, true);
+  assert.deepEqual(seeded.seeded, ['land']);
+});
+
+test('resolveLand: default is false when nothing is set', () => {
+  assert.deepEqual(resolveLand(undefined, {}), { ok: true, value: false, source: 'default' });
+  assert.deepEqual(resolveLand({}, { RAD_LAND: '' }), { ok: true, value: false, source: 'default' });
+});
+
+test('resolveLand: config true is honored', () => {
+  assert.deepEqual(resolveLand({ land: true }, {}), { ok: true, value: true, source: 'config' });
+  assert.deepEqual(resolveLand({ land: false }, {}), { ok: true, value: false, source: 'config' });
+});
+
+test('resolveLand: a non-empty RAD_LAND wins over config in both directions', () => {
+  assert.deepEqual(resolveLand({ land: false }, { RAD_LAND: 'true' }), { ok: true, value: true, source: 'env' });
+  assert.deepEqual(resolveLand({ land: true }, { RAD_LAND: '0' }), { ok: true, value: false, source: 'env' });
+});
+
+test('resolveLand: a malformed RAD_LAND is an error, never silently false', () => {
+  const got = resolveLand({ land: true }, { RAD_LAND: 'maybe' });
+  assert.equal(got.ok, false);
+  assert.match(got.error, /^RAD_LAND must be one of true \| 1 \| false \| 0/);
 });

@@ -27,7 +27,13 @@ const SCOPE_ROW_KEYS = Object.freeze(['agent', 'type', 'reads', 'roles']);
 /** Keys allowed under `capabilities:` (the project-level deny list, #85). */
 const CAPABILITY_KEYS = Object.freeze(['deny']);
 /** Keys allowed under `settings:`, in the fixed order serializeConfig writes them. */
-export const SETTINGS_KEYS = Object.freeze(['high_risk_patterns', 'hooks_dir']);
+export const SETTINGS_KEYS = Object.freeze(['high_risk_patterns', 'hooks_dir', 'land']);
+/** Boolean settings: validated as booleans, not non-empty strings. */
+const BOOLEAN_SETTING_KEYS = Object.freeze(['land']);
+/** Env var that overrides `settings.land` (non-empty `true`/`1`/`false`/`0`). */
+export const LAND_ENV = 'RAD_LAND';
+const LAND_ENV_TRUE = Object.freeze(['true', '1']);
+const LAND_ENV_FALSE = Object.freeze(['false', '0']);
 /** A hooks_dir that could be read as a flag or split a line (same rule as MALFORMED_HOOKS_DIR in cli.js). */
 const MALFORMED_HOOKS_DIR = /^-|[\r\n]/;
 /** high_risk_patterns is a single-line value: a line break would split it into two patterns. */
@@ -140,10 +146,30 @@ function capabilitiesErrors(caps) {
 /** Errors for one `settings.<key>` value (the key is already known to be allowed). */
 function settingValueErrors(key, value) {
   const where = `settings.${key}`;
+  if (BOOLEAN_SETTING_KEYS.includes(key)) return typeof value === 'boolean' ? [] : [`${where} must be a boolean (true or false)`];
   if (!isNonEmptyString(value)) return [`${where} must be a non-empty string`];
   if (key === 'hooks_dir' && MALFORMED_HOOKS_DIR.test(value)) return [`${where} must not start with '-' or contain a line break`];
   if (key === 'high_risk_patterns' && LINE_BREAK.test(value)) return [`${where} must not contain a line break`];
   return [];
+}
+
+/**
+ * Resolve the land flag: non-empty RAD_LAND env → settings.land → false.
+ * Fail-closed: an env value that is not true/1/false/0 is an error, never false.
+ * @param {Object|undefined} settings - the validated `settings:` block
+ * @param {Object} env - process env
+ * @returns {{ ok: true, value: boolean, source: 'env'|'config'|'default' } | { ok: false, error: string }}
+ */
+export function resolveLand(settings, env) {
+  const raw = env?.[LAND_ENV];
+  if (typeof raw === 'string' && raw !== '') {
+    const norm = raw.trim().toLowerCase();
+    if (LAND_ENV_TRUE.includes(norm)) return { ok: true, value: true, source: 'env' };
+    if (LAND_ENV_FALSE.includes(norm)) return { ok: true, value: false, source: 'env' };
+    return { ok: false, error: `${LAND_ENV} must be one of ${[...LAND_ENV_TRUE, ...LAND_ENV_FALSE].join(' | ')} (got ${JSON.stringify(raw)})` };
+  }
+  if (typeof settings?.land === 'boolean') return { ok: true, value: settings.land, source: 'config' };
+  return { ok: true, value: false, source: 'default' };
 }
 
 /** Errors for the optional `settings:` block. Fail-closed: unknown keys and bad values are errors. */
@@ -369,7 +395,7 @@ const YAML_RESERVED = /^(true|false|null|yes|no|on|off|y|n|~)$/i;
 
 /** A YAML scalar: plain when unambiguous, otherwise a JSON (= YAML double-quoted) string. */
 function scalar(v) {
-  if (typeof v === 'number') return String(v);
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   const s = String(v);
   return PLAIN_SCALAR.test(s) && !YAML_RESERVED.test(s) ? s : JSON.stringify(s);
 }

@@ -2809,7 +2809,7 @@ test('config settings AC#4 — no config file → every non-env setting is defau
   await withTempRepo(async (repoRoot) => {
     const res = await runConfigSettings(repoRoot);
     assert.equal(res.code, 0, res.stderr);
-    assert.equal(res.stdout, 'high_risk_patterns\tdefault\t(built-in)\nhooks_dir\tdefault\t(built-in)\n');
+    assert.equal(res.stdout, 'high_risk_patterns\tdefault\t(built-in)\nhooks_dir\tdefault\t(built-in)\nland\tdefault\t(built-in)\n');
   });
 });
 
@@ -2818,9 +2818,9 @@ test('config settings AC#4 — config values, env override, empty env falls thro
     writeSettingsConfig(repoRoot, { high_risk_patterns: 'auth/', hooks_dir: 'ops/hooks' });
     const cfg = await runConfigSettings(repoRoot, [], { RAD_HOOKS_DIR: '' });
     assert.equal(cfg.code, 0, cfg.stderr);
-    assert.equal(cfg.stdout, 'high_risk_patterns\tconfig\tauth/\nhooks_dir\tconfig\tops/hooks\n');
+    assert.equal(cfg.stdout, 'high_risk_patterns\tconfig\tauth/\nhooks_dir\tconfig\tops/hooks\nland\tdefault\t(built-in)\n');
     const env = await runConfigSettings(repoRoot, [], { RAD_HIGH_RISK_PATTERNS: 'pay/' });
-    assert.equal(env.stdout, 'high_risk_patterns\tenv\tpay/\nhooks_dir\tconfig\tops/hooks\n');
+    assert.equal(env.stdout, 'high_risk_patterns\tenv\tpay/\nhooks_dir\tconfig\tops/hooks\nland\tdefault\t(built-in)\n');
   });
 });
 
@@ -2828,7 +2828,15 @@ test('config settings AC#4 — key absent from a valid config → default', asyn
   await withTempRepo(async (repoRoot) => {
     writeSettingsConfig(repoRoot, { hooks_dir: 'ops/hooks' });
     const res = await runConfigSettings(repoRoot, [], { RAD_HOOKS_DIR: 'x/y' });
-    assert.equal(res.stdout, 'high_risk_patterns\tdefault\t(built-in)\nhooks_dir\tenv\tx/y\n');
+    assert.equal(res.stdout, 'high_risk_patterns\tdefault\t(built-in)\nhooks_dir\tenv\tx/y\nland\tdefault\t(built-in)\n');
+  });
+});
+
+test('config settings AC#6 — RAD_LAND env shows source env for land', async () => {
+  await withTempRepo(async (repoRoot) => {
+    writeSettingsConfig(repoRoot, { hooks_dir: 'ops/hooks' });
+    const res = await runConfigSettings(repoRoot, [], { RAD_LAND: 'true' });
+    assert.equal(res.stdout, 'high_risk_patterns\tdefault\t(built-in)\nhooks_dir\tconfig\tops/hooks\nland\tenv\ttrue\n');
   });
 });
 
