@@ -1,7 +1,7 @@
 # Plan: rad land — `landed` as a first-class delivery marker
 Created: 2026-12-09
 Author: developer
-Status: approved
+Status: in-progress
 Approved-By: sean@torchcodelab.com
 Approved-At: 2026-12-09T21:11:26.427Z
 Recorded-By: sean@torchcodelab.com
