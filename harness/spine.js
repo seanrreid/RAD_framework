@@ -114,6 +114,31 @@ const FINISH_FAILED = 'finish-failed';
 /** The post-check before which the finish port's `beforePr` runs. */
 const FINISH_BEFORE_SCRIPT = 'open-pr.sh';
 
+/** The opt-in landing script, run in place of `open-pr.sh` when `land` is on. */
+const LAND_SCRIPT = 'scripts/land.sh';
+
+/** land.sh exit codes (see its header): 0 landed, 3 not eligible (PR fallback). */
+const LAND_EXIT_LANDED = 0;
+const LAND_EXIT_NOT_ELIGIBLE = 3;
+
+/** The final stdout line land.sh prints on success: full 40-hex shas only. */
+const LANDED_LINE = /^landed base=([0-9a-f]{40}) head=([0-9a-f]{40})$/;
+
+/** Base-branch wording used in the unparseable-success detail when unnamed. */
+const DEFAULT_LAND_BASE = 'the default branch';
+
+/**
+ * Parse land.sh's stdout: the LAST non-empty line must be
+ * `landed base=<40-hex> head=<40-hex>`. Returns `{ base, head }`, or null for
+ * empty/garbled/short-sha/non-string output. Earlier lines are ignored.
+ */
+export function parseLandedLine(stdout) {
+  if (typeof stdout !== 'string') return null;
+  const lines = stdout.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  const match = LANDED_LINE.exec(lines[lines.length - 1] ?? '');
+  return match ? { base: match[1], head: match[2] } : null;
+}
+
 /**
  * Run ONE finish-port step (`beforePr` or `afterPr`). Returns null on
  * `{ ok: true }`; otherwise (ok:false, a malformed result, or a throw) returns
@@ -1294,35 +1319,64 @@ function approvalDuringRunStop(loop) {
   );
 }
 
+/** The stopRun result for a land.sh outcome that is neither landed nor ineligible. */
+function landFailureStop(land, stopCtx, landBase) {
+  const detail =
+    land.status === LAND_EXIT_LANDED
+      ? `land.sh exited 0 without a parseable "landed base=<sha> head=<sha>" final line; ` +
+        `the push may already have happened — inspect ${landBase} before re-running`
+      : `land.sh exited ${land.status}${land.stderr ? `: ${String(land.stderr).trim()}` : ''}`;
+  return stopRun({ stopped: FINISH_FAILED, ok: false, detail, reason: detail }, stopCtx);
+}
+
+/**
+ * Run land.sh after beforePr. Returns `{ landed }` on a parsed success,
+ * `{}` for exit 3 (fall back to the PR path), else `{ stop }`.
+ */
+function runLand(loop) {
+  const { sh, feature, stopCtx, landBase } = loop;
+  const land = sh(LAND_SCRIPT, feature);
+  if (land.status === LAND_EXIT_NOT_ELIGIBLE) return {};
+  const landed = land.status === LAND_EXIT_LANDED ? parseLandedLine(land.stdout) : null;
+  if (landed) return { landed };
+  return { stop: landFailureStop(land, stopCtx, landBase) };
+}
+
 /**
  * DET post-checks: existing bash guardrails, called by path via the injected
- * `sh`. A non-zero exit halts the spine before the PR is recorded. Returns the
- * stopRun result of a failed check (or beforePr finish step), else null.
+ * `sh`. A non-zero exit halts the spine before the PR is recorded. Returns
+ * `{ stop }` for a failed check (or beforePr finish step), `{ landed }` when
+ * land is on and land.sh landed the work (open-pr.sh is then NOT run), else `{}`.
  */
 async function runPostChecks(loop, finish) {
-  const { sh, feature, stopCtx } = loop;
+  const { sh, feature, stopCtx, land } = loop;
   for (const script of POST_CHECKS) {
     if (finish && script === FINISH_BEFORE_SCRIPT) {
       const failure = await runFinishStep(finish.beforePr);
       if (failure) {
         const { detail } = failure;
-        return stopRun({ stopped: FINISH_FAILED, ok: false, detail, reason: detail }, stopCtx);
+        return { stop: stopRun({ stopped: FINISH_FAILED, ok: false, detail, reason: detail }, stopCtx) };
       }
+    }
+    if (land && script === FINISH_BEFORE_SCRIPT) {
+      const outcome = runLand(loop);
+      if (outcome.stop || outcome.landed) return outcome;
     }
     const check = sh(`scripts/${script}`, feature);
     if (check.status !== 0) {
-      return stopRun({ stopped: 'post-check', ok: false, check: script, status: check.status }, stopCtx);
+      return { stop: stopRun({ stopped: 'post-check', ok: false, check: script, status: check.status }, stopCtx) };
     }
   }
-  return null;
+  return {};
 }
 
 /**
  * Everything after the wave loop: the end-of-run test wave and final guard
  * (only when `testWave` is supplied; also runs on resume, so a run whose plan
  * waves all completed earlier still cannot reach the PR with listed tests
- * missing), the approval-during-run check, the post-checks, `pr-opened`, and
- * the afterPr finish step.
+ * missing), the approval-during-run check, the post-checks, the delivery marker
+ * (`landed` when land.sh landed the work, else `pr-opened`), and the matching
+ * afterLand / afterPr finish step.
  */
 async function finishRun(loop) {
   const { state, feature, now, waves, testWave, finish } = loop;
@@ -1332,22 +1386,26 @@ async function finishRun(loop) {
   }
   const approvalStop = approvalDuringRunStop(loop);
   if (approvalStop) return approvalStop;
-  const checkStop = await runPostChecks(loop, finish);
+  const { stop: checkStop, landed } = await runPostChecks(loop, finish);
   if (checkStop) return checkStop;
 
-  state.append({ feature, type: 'pr-opened', actor: 'harness', ts: now() });
+  state.append(
+    landed
+      ? { feature, type: 'landed', actor: 'harness', ts: now(), data: { base: landed.base, head: landed.head } }
+      : { feature, type: 'pr-opened', actor: 'harness', ts: now() },
+  );
 
-  // `pr-opened` moves the run to the terminal `delivered` phase: an afterPr
-  // failure is reported in the result only — appending here would throw.
+  // The marker moves the run to the terminal `delivered` phase: an afterLand /
+  // afterPr failure is reported in the result only — appending here would throw.
   if (finish) {
-    const failure = await runFinishStep(finish.afterPr);
+    const failure = await runFinishStep(landed ? finish.afterLand : finish.afterPr);
     if (failure) {
       const { detail } = failure;
       return { ok: false, stopped: FINISH_FAILED, detail, reason: detail, afterPr: true };
     }
   }
 
-  return { ok: true, waves: waves.length };
+  return landed ? { ok: true, waves: waves.length, landed } : { ok: true, waves: waves.length };
 }
 
 /**
@@ -1437,6 +1495,16 @@ async function finishRun(loop) {
  *   returns `{ ok: false, stopped: 'finish-failed', detail, reason, afterPr: true }`
  *   with no event. A step that THROWS uses the error message as detail.
  *   Absent (default) runs nothing — the event sequence is byte-for-byte today's.
+ * @param {boolean} [args.land] - OPTIONAL landing path (default false). When true,
+ *   after `beforePr` the spine runs `scripts/land.sh` through `sh` in place of
+ *   `open-pr.sh`: exit 0 with a parseable final `landed base=<sha> head=<sha>`
+ *   line appends `landed` (data `{ base, head }`) and runs `finish.afterLand`
+ *   (a failure is reported with `afterPr: true`, nothing appended after the
+ *   marker); exit 3 (not eligible) falls through to `open-pr.sh` and `pr-opened`
+ *   exactly as today; any other status, or exit 0 without a parseable line,
+ *   stops `finish-failed`. False never calls land.sh — byte-for-byte today's.
+ * @param {string} [args.landBase] - base branch NAME used in the unparseable-
+ *   success detail so the operator knows which branch to inspect.
  * @param {Record<number, string[]>|null} [args.testsByWave] - OPTIONAL per-wave
  *   promised test files, keyed by wave number (computed by cli.js from the plan's
  *   Tests-to-Write and passed through, as waveVerify is). When set, the per-wave
@@ -1498,13 +1566,15 @@ export async function deliverSpine({
   testWave = null,
   waveTasks = {},
   agent = null,
+  land = false,
+  landBase = DEFAULT_LAND_BASE,
 }) {
   const g = await state.gate(feature, 'approved');
   if (!g.passed) {
     return { stopped: 'gate', gate: 'approved', reason: g.reason };
   }
   const loop = { state, feature, now, matrix, runWave, sh, maxAttempts, tokenBudget, waveVerify, waveModels, waveCapabilities,
-    runHooks, approvalIntact, maxFailedAttempts, resume, pushGuard, testsByWave, waveTasks, hookPreflight, prepare, finish, testWave, agent };
+    runHooks, approvalIntact, maxFailedAttempts, resume, pushGuard, testsByWave, waveTasks, hookPreflight, prepare, finish, testWave, agent, land, landBase };
   const { stop, waves, completed } = await startRun(loop);
   if (stop) return stop;
   const halt = await runPendingWaves(waves, completed, loop);
