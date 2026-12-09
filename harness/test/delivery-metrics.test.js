@@ -254,3 +254,23 @@ test('resolveWindowDays: unset, 0, negative and NaN fall back to the default', (
 test('resolveWindowDays: a positive integer is used', () => {
   assert.equal(resolveWindowDays({ RAD_REWORK_WINDOW_DAYS: '7' }), 7);
 });
+
+// ── `landed` is a delivery marker exactly like `pr-opened` ─────────────────
+
+test('verificationLoad: landed twin equals the pr-opened rows', () => {
+  const m = [merge({ files: [file('a.js', 3, 2), file('b.js', 4, 1)] })];
+  assert.deepEqual(verificationLoad(m, { f: [ev('landed', at(-1))] }), verificationLoad(m, { f: [ev('pr-opened', at(-1))] }));
+  assert.deepEqual(verificationLoad([], { g: [ev('landed', at(0))] }), verificationLoad([], { g: [ev('pr-opened', at(0))] }));
+});
+
+test('verificationLoad: both markers use the last one and list the feature once', () => {
+  const histories = { f: [ev('pr-opened', at(-3)), ev('landed', at(-1))] };
+  assert.equal(only(verificationLoad([merge()], histories)).openedToMergeMs, DAY);
+  assert.equal(verificationLoad([], { g: [ev('pr-opened', at(0)), ev('landed', at(0))] }).length, 1);
+});
+
+test('verificationLoad: landed edge inputs never throw', () => {
+  assert.equal(only(verificationLoad([merge()], { f: [ev('landed', at(1))] })).openedToMergeMs, null);
+  for (const bad of [null, undefined, [], 'x']) assert.deepEqual(verificationLoad([], bad), []);
+  assert.equal(only(verificationLoad([merge()], { f: 'x' })).openedToMergeMs, null);
+});

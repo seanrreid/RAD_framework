@@ -31,6 +31,8 @@ import {
   DEFICITS,
   fileDeficitSignals,
   forecastForPaths,
+  DELIVERY_MARKER_TYPES,
+  isDeliveryMarker,
 } from '../events.js';
 
 test('reduce on empty history → null phase, no markers, no approvals', () => {
@@ -1598,4 +1600,70 @@ test('existing folds are identical on the provider fixture with and without agen
   for (const [name, fold] of Object.entries(folds)) {
     assert.deepStrictEqual(fold(tagged), fold(stripped), name);
   }
+});
+
+// ─── `landed` delivery marker (AC#1, AC#2, AC#5) ───
+const lev = (type, data) => ({ feature: 'f', type, actor: 'harness', ts: 't', ...(data ? { data } : {}) });
+
+test('landed maps to the delivered phase exactly as pr-opened does', () => {
+  const landed = [lev('approved'), lev('deliver-started'), lev('landed')];
+  const opened = [lev('approved'), lev('deliver-started'), lev('pr-opened')];
+  assert.equal(phaseOf(landed), 'delivered');
+  assert.equal(reduce(landed).phase, reduce(opened).phase);
+});
+
+test('isDeliveryMarker recognises pr-opened and landed only, never throws', () => {
+  assert.deepEqual([...DELIVERY_MARKER_TYPES], ['pr-opened', 'landed']);
+  assert.equal(isDeliveryMarker(lev('pr-opened')), true);
+  assert.equal(isDeliveryMarker(lev('landed')), true);
+  assert.equal(isDeliveryMarker(lev('approved')), false);
+  for (const bad of [null, undefined, 0, '', 'landed', {}]) assert.equal(isDeliveryMarker(bad), false);
+});
+
+test('deliverCompleted treats a later landed like a later pr-opened', () => {
+  const run = (marker) => deepFreeze([
+    lev('deliver-started'), lev('wave-complete', { wave: 1 }), lev(marker),
+  ]);
+  assert.equal(deliverCompleted(run('landed'), 1), true);
+  assert.equal(deliverCompleted(run('landed'), 1), deliverCompleted(run('pr-opened'), 1));
+});
+
+test('deliverCompleted: landed before any deliver-started is not completion', () => {
+  const history = deepFreeze([lev('landed'), lev('wave-complete', { wave: 1 })]);
+  assert.equal(deliverCompleted(history, 1), false);
+  assert.equal(deliverCompleted(deepFreeze([lev('landed'), lev('deliver-started'), lev('wave-complete', { wave: 1 })]), 1), false);
+});
+
+test('deliverCompleted: both markers present is completion without double counting', () => {
+  const history = deepFreeze([
+    lev('deliver-started'), lev('wave-complete', { wave: 1 }), lev('pr-opened'), lev('landed'),
+  ]);
+  assert.equal(deliverCompleted(history, 1), true);
+  assert.equal(phaseOf(history), 'delivered');
+});
+
+test('deliverCompleted with landed: empty or non-array history is false and never throws', () => {
+  for (const input of [[], null, undefined, 'landed', 7, {}]) {
+    assert.equal(deliverCompleted(input, 1), false);
+  }
+});
+
+test('currentStop is null when a landed comes after the stop', () => {
+  const history = [started(), stopped('failed', 'agent-error', 1), { feature: 'f', type: 'landed', data: {} }];
+  assert.equal(currentStop(history), null);
+});
+
+test('currentStop keeps the stop when it comes after a landed', () => {
+  const history = [{ feature: 'f', type: 'landed', data: {} }, stopped('failed', 'agent-error', 2)];
+  assert.deepStrictEqual(currentStop(history), { class: 'failed', reason: 'agent-error', wave: 2 });
+});
+
+test('currentStop with landed: both markers after the stop still supersede once', () => {
+  const history = [started(), stopped('failed', 'agent-error', 1), lev('pr-opened'), lev('landed')];
+  assert.equal(currentStop(history), null);
+});
+
+test('currentStop with landed: empty history is null, non-array throws', () => {
+  assert.equal(currentStop([]), null);
+  assert.throws(() => currentStop(null), { message: 'currentStop: history must be an array' });
 });

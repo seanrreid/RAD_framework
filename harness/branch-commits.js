@@ -46,7 +46,7 @@ function parseCommits(out) {
 
 /**
  * @param {{ root: string, feature: string, since: (string|number|undefined), sh?: Function }} opts
- *   `since` is the `pr-opened` event timestamp
+ *   `since` is the delivery-marker (`pr-opened` or `landed`) event timestamp
  * @returns {{ available: true, ref: string,
  *     commits: {sha: string, seconds: number, date: string, subject: string}[] }
  *   | { available: false, reason: string }}

@@ -145,3 +145,17 @@ test('reading writes no files in the working tree', () => {
     assert.equal(git(root, ['status', '--porcelain']), '');
   });
 });
+
+test('a landed timestamp as `since` floors the commits exactly like a pr-opened one', () => {
+  withRepo((root) => {
+    git(root, ['checkout', '-q', '-b', `rad/${FEATURE}`]);
+    commitAt(root, 'fix: same second', PR_OPENED);
+    commitAt(root, 'fix: one second later', '2026-01-01T00:00:11Z');
+    const landed = { type: 'landed', ts: '2026-01-01T00:00:10.900Z' };
+    assert.deepEqual(
+      readBranchCommits({ root, feature: FEATURE, since: landed.ts }),
+      readBranchCommits({ root, feature: FEATURE, since: '2026-01-01T00:00:10.900Z' }),
+    );
+    assert.deepEqual(subjects(readBranchCommits({ root, feature: FEATURE, since: landed.ts })), ['fix: one second later']);
+  });
+});
