@@ -1,9 +1,9 @@
 # Plan: rad land — `landed` as a first-class delivery marker
 Created: 2026-12-09
 Author: developer
-Status: in-progress
+Status: approved
 Approved-By: sean@torchcodelab.com
-Approved-At: 2026-12-09T20:15:29.845Z
+Approved-At: 2026-12-09T21:11:26.427Z
 Recorded-By: sean@torchcodelab.com
 Branch: rad/rad-land-event
 Source-Author: none (no source issue)
@@ -47,6 +47,7 @@ Research used one `Explore` sub-agent (5 of 10 searches), plus a grep for the ex
 | harness/human-corrections.js | 22-36, 100-110 | Same, for rework since delivery |
 | harness/test/human-corrections.test.js | 1-40 | `landed` cases |
 | docs/harness-state-store.md | 40-70, 120-126 | Document the event type and phase |
+| harness/test/fixtures/core-golden.json | 1-5 | Regenerate the core characterization golden for the new `landed` event type; additive only (new `landed` keys, no existing value changes) |
 
 ## Program Design
 Key change: one shared predicate in `harness/events.js`, e.g. `export const DELIVERY_MARKER_TYPES = ['pr-opened', 'landed']` and `isDeliveryMarker(event)`, used by the two folds and imported by the four consumers, so a future terminal event is a one-line change instead of another sweep.
@@ -79,9 +80,9 @@ File-tree diff: no files added; twelve edited.
 Tasks in this wave must run in sequence.
 
 #### Task 1.1: `landed` in the event vocabulary and folds
-File: harness/events.js:15-25, 185-195, 1280-1305, 1330-1346
-What: Add `landed` to the event-type docs and map it to `delivered` in `PHASE_BY_TYPE`. Add and export `DELIVERY_MARKER_TYPES` and `isDeliveryMarker`, and use them in the delivered-after-`deliver-started` fold and the stop-superseded fold. Extend `harness/test/events.test.js` for phase mapping, both folds, `landed` before `deliver-started`, both markers present, and empty or non-array history.
-Validate: AC#1, AC#2, AC#5 — `node --test harness/test/events.test.js` passes with the new cases.
+File: harness/events.js:15-25, 185-195, 1280-1305, 1330-1346, harness/test/fixtures/core-golden.json:1-5
+What: Add `landed` to the event-type docs and map it to `delivered` in `PHASE_BY_TYPE`. Add and export `DELIVERY_MARKER_TYPES` and `isDeliveryMarker`, and use them in the delivered-after-`deliver-started` fold and the stop-superseded fold. Regenerate `harness/test/fixtures/core-golden.json` so the core characterization test knows the `landed` type, and check the diff is additive only. Extend `harness/test/events.test.js` for phase mapping, both folds, `landed` before `deliver-started`, both markers present, and empty or non-array history.
+Validate: AC#1, AC#2, AC#5, AC#6 — `node --test harness/test/events.test.js harness/test/core-characterization.test.js` passes, and the golden diff contains only added `landed` keys.
 
 #### Task 1.2: Characterize the terminal rule
 File: harness/test/transitions.test.js:1-40
