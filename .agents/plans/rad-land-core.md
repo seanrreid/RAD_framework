@@ -1,7 +1,10 @@
 # Plan: rad land — core script, eligibility and config flag
 Created: 2026-12-09
 Author: developer
-Status: pending-review
+Status: approved
+Approved-By: sean@torchcodelab.com
+Approved-At: 2026-12-09T19:13:45.505Z
+Recorded-By: sean@torchcodelab.com
 Branch: rad/rad-land-core
 Source-Author: none (no source issue)
 Source-Comments: none
