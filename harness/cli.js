@@ -2197,7 +2197,6 @@ async function resolveDeliverSettings(ctx, repoRoot, parsed) {
 
   // Settings + hooks dir: validated BEFORE setup so an invalid config or a
   // malformed hooks dir exits 2 with no worktree created and no event appended.
-  // Uses the config loaded once above, from repoRoot.
   if (!configLoad.ok) return { code: refuseInvalidDeliverConfig(configLoad.errors) };
   const settings = configLoad.doc?.settings ?? {};
   const hooksCheck = resolveHooksDir(process.env, repoRoot, settings);
@@ -2207,12 +2206,17 @@ async function resolveDeliverSettings(ctx, repoRoot, parsed) {
     );
     return { code: USAGE_EXIT_CODE };
   }
-  const land = resolveLand(settings, process.env);
-  if (!land.ok) {
-    process.stderr.write(`rad deliver: ${land.error}\n`);
-    return { code: USAGE_EXIT_CODE };
-  }
+  const land = resolveLandOrRefuse(settings);
+  if (land.code !== undefined) return land;
   return { selection, model, failedCap, settings, land: land.value };
+}
+
+/** The land flag, or a usage-exit refusal (a malformed RAD_LAND) before any setup. */
+function resolveLandOrRefuse(settings) {
+  const land = resolveLand(settings, process.env);
+  if (land.ok) return { value: land.value };
+  process.stderr.write(`rad deliver: ${land.error}\n`);
+  return { code: USAGE_EXIT_CODE };
 }
 
 /** The `{model}` placeholder a command cmd must carry for a model to apply. */

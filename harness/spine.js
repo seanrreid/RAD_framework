@@ -1565,9 +1565,7 @@ export async function deliverSpine({
   testsByWave = null,
   testWave = null,
   waveTasks = {},
-  agent = null,
-  land = false,
-  landBase = DEFAULT_LAND_BASE,
+  agent = null, land = false, landBase = DEFAULT_LAND_BASE,
 }) {
   const g = await state.gate(feature, 'approved');
   if (!g.passed) {
