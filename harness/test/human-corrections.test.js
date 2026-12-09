@@ -253,6 +253,14 @@ test('landed twin gives the same post-deliver fixes as pr-opened', () => {
   });
 });
 
+test('when both markers exist the LAST one is the floor (a later landed drops the fix a pr-opened floor would count)', () => {
+  withFeatureRepo((root) => {
+    const laterLanded = { type: 'landed', ts: '2026-11-03T10:00:02Z' };
+    assert.equal(postDeliverFixRows('feat', [opened], { root }).rows.length, 1);
+    assert.equal(postDeliverFixRows('feat', [opened, laterLanded], { root }).rows.length, 0);
+  });
+});
+
 test('pr-opened and landed together, landed alone before deliver-started, and bad histories are handled', () => {
   withFeatureRepo((root) => {
     const want = postDeliverFixRows('feat', [opened], { root });
