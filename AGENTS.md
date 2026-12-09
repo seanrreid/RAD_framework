@@ -63,7 +63,7 @@
 ## Coding Conventions
 
 - Every behavior change ships a test in the same commit — new scripts get a co-located `test-<name>.sh` fixture; harness changes extend `harness/test/*.test.js`; a task with no testable surface says so explicitly in its Validate field
-- Functions stay under ~40 lines with intent-revealing names; magic values become named constants at the top of the file; comments state constraints, not narration
+- Intent-revealing names; magic values become named constants at the top of the file; comments state constraints, not narration (function length is enforced by `scripts/lint-function-length.mjs`)
 - Never swallow errors: every catch/`|| true` either rethrows, exits non-zero, or logs the reason with context; fail-closed is the default at every gate or check boundary
 - Edge cases are named in the task's Validate field before implementation (empty input, missing field, zero/negative, non-array) and each gets an explicit test case
 
@@ -114,27 +114,9 @@ architect review (self-protected paths; not configurable).
 
 ## Workflow
 
-```
-Architect:  /rad-epic-decompose → Gate 0: shapes a GitHub epic into per-child stories, writes .agents/epics/ (no plans, no commit)
-Anyone:     /rad-research → consumes PRD/issue, writes .agents/research/
-Architect:  /rad-design   → drafts agent sources (.rad/agents shipped, .rad/agents-internal repo-internal); rad generate writes .claude/agents + .codex/agents
-Team:       /rad-plan     → cuts rad/[feature] branch, commits plan (no PR)
-Team:       /rad-plan --light → same, condensed single-wave plan for small low-risk changes (Tier: light)
-Team:       /rad-adopt    → same as /rad-plan but sourced from a pre-existing issue
-Architect:  /rad-approve  → records approval on the branch tip (Gate 1, no PR)
-Team:       /rad-deliver  → runs `rad deliver`: waves via the configured `agent:` on the same branch, opens the deliver PR (Gate 2)
-Architect:  PR review     → merge the rad/[feature] branch to default_branch
-```
-
-`/rad-epic-decompose` is an OPTIONAL Gate-0 shaping step upstream of
-`/rad-research`. It decomposes a GitHub epic into per-child shaping stories,
-writing a discovery artifact to `.agents/epics/epic-[N]-[slug].md` (Status:
-draft). It does not generate plans, research, or deliver, and it never
-auto-commits — the architect reviews, signs off, and commits by hand. See
-`docs/epic-decomposition.md` for when, why, and how to run it.
-
-`/rad-plan` and `/rad-adopt` accept `--playbook <kind>/<slug>[@<version>]` to start
-from a pinned playbook in `.agents/playbooks/` (recorded as the plan's `Playbook:`
-header; guidance only, never approval). See `docs/playbooks.md`.
-
-See `docs/daily-workflow.md` for the full guide.
+Plan → approve → deliver → review: `/rad-plan` (or `/rad-adopt`), then the
+architect's `/rad-approve` (Gate 1), then `/rad-deliver` (Gate 2, opens the
+deliver PR), then architect PR review. Optional upstream steps are
+`/rad-research`, `/rad-design` and `/rad-epic-decompose`. Command names,
+roles, flags and when to use each live in `docs/daily-workflow.md`; do not
+infer them from this file.
