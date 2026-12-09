@@ -244,3 +244,22 @@ test('post-deliver evidence is a 7-character sha and the commit subject', () => 
     assert.match(rows[0].evidence, /^[0-9a-f]{7} fix: later bug$/);
   });
 });
+
+const landed = { type: 'landed', ts: opened.ts };
+
+test('landed twin gives the same post-deliver fixes as pr-opened', () => {
+  withFeatureRepo((root) => {
+    assert.deepEqual(postDeliverFixRows('feat', [landed], { root }), postDeliverFixRows('feat', [opened], { root }));
+  });
+});
+
+test('pr-opened and landed together, landed alone before deliver-started, and bad histories are handled', () => {
+  withFeatureRepo((root) => {
+    const want = postDeliverFixRows('feat', [opened], { root });
+    assert.deepEqual(postDeliverFixRows('feat', [opened, landed], { root }), want);
+    assert.deepEqual(postDeliverFixRows('feat', [landed, { type: 'deliver-started', ts: opened.ts }], { root }), want);
+    for (const bad of [[], null, undefined, 'x']) {
+      assert.match(postDeliverFixRows('feat', bad, { root }).unavailable, /no pr-opened event/);
+    }
+  });
+});

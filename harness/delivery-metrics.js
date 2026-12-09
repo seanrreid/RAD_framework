@@ -14,12 +14,12 @@
  * Spans and rates are `null` when an endpoint is missing, invalid, runs
  * backwards, or the denominator is zero — never a guessed 0.
  */
+import { isDeliveryMarker } from './events.js';
 
 export const DEFAULT_REWORK_WINDOW_DAYS = 14;
 
 const WINDOW_ENV = 'RAD_REWORK_WINDOW_DAYS';
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PR_OPENED = 'pr-opened';
 const PROCESS_ARTIFACT_PREFIX = '.agents/';
 const RENAMED = 'R';
 const DELETED = 'D';
@@ -56,7 +56,7 @@ export function resolveWindowDays(env) {
 }
 
 function loadRow(merge, history) {
-  const opened = list(history).filter((e) => e.type === PR_OPENED).at(-1);
+  const opened = list(history).filter(isDeliveryMarker).at(-1);
   const files = list(merge.files);
   return {
     feature: merge.feature,
@@ -82,7 +82,7 @@ export function verificationLoad(merges, histories) {
   const rows = list(merges).map((m) => loadRow(m, byFeature[m.feature]));
   const mergedFeatures = new Set(rows.map((r) => r.feature));
   const unmerged = Object.keys(byFeature)
-    .filter((f) => !mergedFeatures.has(f) && list(byFeature[f]).some((e) => e.type === PR_OPENED))
+    .filter((f) => !mergedFeatures.has(f) && list(byFeature[f]).some(isDeliveryMarker))
     .sort();
   for (const feature of unmerged) {
     rows.push({ feature, pr: null, merged: false, files: null, linesChanged: null, openedToMergeMs: null });

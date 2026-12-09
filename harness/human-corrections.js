@@ -11,6 +11,7 @@
  */
 import { VERDICTS, findingVerdict } from './findings.js';
 import { readBranchCommits } from './branch-commits.js';
+import { isDeliveryMarker } from './events.js';
 
 export const TOP_FEATURES = 5;
 export const MAX_ROWS_PER_FEATURE = 5;
@@ -22,7 +23,7 @@ export const CATEGORY = Object.freeze({
   POST_DELIVER_FIX: 'post-deliver-fix',
 });
 
-const EVENT = Object.freeze({ APPROVED: 'approved', RUN_RESUMED: 'run-resumed', PR_OPENED: 'pr-opened' });
+const EVENT = Object.freeze({ APPROVED: 'approved', RUN_RESUMED: 'run-resumed' });
 const FINDING_TYPE = 'finding';
 const UNKNOWN = 'unknown';
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,7 +104,7 @@ export function reviewFixRows(feature, records) {
 const isReservedLog = (name) => typeof name === 'string' && name.startsWith(RESERVED_LOG_PREFIX);
 
 /**
- * Commits on `rad/<feature>` strictly later than the pr-opened event (second
+ * Commits on `rad/<feature>` strictly later than the delivery marker (`pr-opened` or `landed`) (second
  * precision), minus harness commits; the git reading lives in
  * `readBranchCommits`. A missing ref or missing pr-opened is reported as
  * `unavailable`, never thrown; a reserved project log (`_architecture`) is not
@@ -114,7 +115,7 @@ const isReservedLog = (name) => typeof name === 'string' && name.startsWith(RESE
  */
 export function postDeliverFixRows(feature, events, { root, sh } = {}) {
   if (isReservedLog(feature)) return { rows: [], unavailable: null };
-  const opened = asArray(events).filter((e) => isObject(e) && e.type === EVENT.PR_OPENED).at(-1);
+  const opened = asArray(events).filter((e) => isObject(e) && isDeliveryMarker(e)).at(-1);
   const result = readBranchCommits({ root, feature, since: opened ? opened.ts : undefined, sh });
   if (!result.available) return { rows: [], unavailable: result.reason };
   const rows = result.commits.map((c) => ({
