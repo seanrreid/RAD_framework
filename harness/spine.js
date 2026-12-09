@@ -1335,11 +1335,11 @@ function landFailureStop(land, stopCtx, landBase) {
  */
 function runLand(loop) {
   const { sh, feature, stopCtx, landBase } = loop;
-  const land = sh(LAND_SCRIPT, feature);
-  if (land.status === LAND_EXIT_NOT_ELIGIBLE) return {};
-  const landed = land.status === LAND_EXIT_LANDED ? parseLandedLine(land.stdout) : null;
+  const landRun = sh(LAND_SCRIPT, feature);
+  if (landRun.status === LAND_EXIT_NOT_ELIGIBLE) return {};
+  const landed = landRun.status === LAND_EXIT_LANDED ? parseLandedLine(landRun.stdout) : null;
   if (landed) return { landed };
-  return { stop: landFailureStop(land, stopCtx, landBase) };
+  return { stop: landFailureStop(landRun, stopCtx, landBase) };
 }
 
 /**

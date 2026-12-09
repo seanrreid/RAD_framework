@@ -905,6 +905,23 @@ test('deliver land AC#7 — land on: land.sh replaces open-pr.sh, landed event, 
   });
 });
 
+test('deliver land AC#3 — land.sh exit 3 falls back to open-pr.sh and pr-opened in the same run', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const { logFile } = seedApprovedTwoWavePlan(repoRoot);
+    const order = [];
+    const { code, stdout, stderr } = await runDeliverCaptured({
+      repoRoot, env: { RAD_LAND: '1' }, sh: landRecordingSh(order, { status: 3, stdout: '', stderr: 'not eligible' }),
+      runWave: async () => ({ outcome: 'success' }), finish: recordingFinish(order),
+    });
+    assert.equal(code, 0, `expected exit 0; stderr:\n${stderr}`);
+    assert.deepEqual(order, ['beforePr', 'land', 'open-pr', 'afterPr']);
+    const events = readLog(logFile);
+    assert.ok(events.some((e) => e.type === 'pr-opened'));
+    assert.ok(!events.some((e) => e.type === 'landed'));
+    assert.doesNotMatch(stdout, /landed base=/);
+  });
+});
+
 test('deliver land AC#7 — land off or absent never runs land.sh and prints no landed text', async () => {
   await withTempRepo(async (repoRoot) => {
     seedApprovedTwoWavePlan(repoRoot);
@@ -947,6 +964,28 @@ test('deliver delivered short-circuit — a landed marker re-runs afterLand, not
     assert.equal(code, 0, `expected exit 0; stderr:\n${stderr}`);
     assert.match(stdout, /already delivered/);
     assert.deepEqual(order, ['afterLand']);
+  });
+});
+
+test('deliver delivered short-circuit — worktree mode, landed marker, rejected push exits 1 with the reason', async () => {
+  await withTempRepo(async (repoRoot) => {
+    const inner = deliveredMainSh({ push: 1 });
+    const logPath = join(repoRoot, '.agents', 'state', DELIVER_FEATURE, 'events.jsonl');
+    // Worktree mode reads the delivered history from the work-branch tip (git show), not the main checkout.
+    const sh = (file, args, opts) => {
+      if (file === 'git' && args[0] === 'show' && String(args[1]).endsWith('events.jsonl')) {
+        inner.calls.push([String(file), ...args]);
+        return { status: 0, stdout: readFileSync(logPath, 'utf8'), stderr: '' };
+      }
+      return inner(file, args, opts);
+    };
+    sh.calls = inner.calls;
+    const { code, stdout, stderr } = await runDeliveredRerun(repoRoot, { marker: 'landed', env: { RAD_WORKTREE: '1' }, sh, finish: null });
+    assert.equal(code, 1, `expected exit 1; stderr:\n${stderr}`);
+    assert.match(stderr, /^rad deliver: .*remote rejected/m);
+    assert.doesNotMatch(stdout, /already delivered/);
+    assert.ok(sh.calls.some((c) => c[0] === 'git' && c[1] === 'push'), 'the landed publish attempted a push');
+    assert.ok(!sh.calls.some((c) => c[0].endsWith('rad-label.sh')), 'no review label on a landed re-run');
   });
 });
 

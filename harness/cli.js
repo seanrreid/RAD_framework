@@ -1741,7 +1741,7 @@ function completionEvidence(result, state, feature) {
   if (!result.ok) return { completed: false, detail: '' };
   try {
     const completed = deliverCompleted(state.history(feature), result.waves);
-    const marker = result.landed ? 'pr-opened|landed' : 'pr-opened';
+    const marker = result.landed ? 'landed' : 'pr-opened';
     return { completed, detail: completed ? '' : `event log lacks wave-complete/${marker}` };
   } catch (err) {
     return { completed: false, detail: `event log unreadable: ${sanitizeErrorMessage(err?.message ?? String(err))}` };
@@ -1983,7 +1983,8 @@ function lastDeliveryMarkerType(history) {
  * the committed events, so publish it to the default branch with a plain
  * fast-forward push (never forced). No PR, so no `review` label.
  *
- * @returns {{ ok: true } | { ok: false, reason: string }}
+ * @returns {{ ok: true }} on success. A failed push THROWS (mainGit is fail-closed);
+ *   deliveredShortCircuit's try/catch turns that into `{ ok: false, reason }`.
  */
 function republishLandedBranch({ sh, repoRoot, feature }) {
   const base = readDefaultBranch({ sh, repoRoot, root: repoRoot });
