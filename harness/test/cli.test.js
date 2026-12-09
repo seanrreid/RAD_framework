@@ -2832,6 +2832,14 @@ test('config settings AC#4 — key absent from a valid config → default', asyn
   });
 });
 
+test('config settings AC#6 — RAD_LAND env shows source env for land', async () => {
+  await withTempRepo(async (repoRoot) => {
+    writeSettingsConfig(repoRoot, { hooks_dir: 'ops/hooks' });
+    const res = await runConfigSettings(repoRoot, [], { RAD_LAND: 'true' });
+    assert.equal(res.stdout, 'high_risk_patterns\tdefault\t(built-in)\nhooks_dir\tconfig\tops/hooks\nland\tenv\ttrue\n');
+  });
+});
+
 test('config settings AC#4 — invalid config → exit 2, nothing on stdout', async () => {
   await withTempRepo(async (repoRoot) => {
     writeInvalidConfig(repoRoot);

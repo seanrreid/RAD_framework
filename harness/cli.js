@@ -4116,7 +4116,7 @@ async function configValidate(args, repoRoot) {
 }
 
 /** The env var that overrides each setting (counts only when non-empty). */
-const SETTING_ENV_VARS = Object.freeze({ high_risk_patterns: 'RAD_HIGH_RISK_PATTERNS', hooks_dir: HOOKS_DIR_ENV });
+const SETTING_ENV_VARS = Object.freeze({ high_risk_patterns: 'RAD_HIGH_RISK_PATTERNS', hooks_dir: HOOKS_DIR_ENV, land: 'RAD_LAND' });
 /**
  * The value column for a setting on its built-in default. The defaults live
  * with their consumers (the shell high-risk pattern in plan-paths.sh) and are
