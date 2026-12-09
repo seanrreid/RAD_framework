@@ -14,12 +14,11 @@
  * What does NOT count: `failed` stops, retries, wave outcomes, and plan
  * edits — plan edits are not events, so only re-approvals approximate them.
  */
-import { totalUsage } from './events.js';
+import { totalUsage, isDeliveryMarker } from './events.js';
 
 const EVENT = Object.freeze({
   APPROVED: 'approved',
   DELIVER_STARTED: 'deliver-started',
-  PR_OPENED: 'pr-opened',
   DELIVER_STOPPED: 'deliver-stopped',
   RUN_RESUMED: 'run-resumed',
 });
@@ -51,7 +50,7 @@ const spanMs = (from, to) => {
 export function stageDurations(history) {
   const approved = ofType(history, EVENT.APPROVED)[0];
   const started = ofType(history, EVENT.DELIVER_STARTED)[0];
-  const opened = ofType(history, EVENT.PR_OPENED).at(-1);
+  const opened = eventsOf(history).filter(isDeliveryMarker).at(-1);
   return {
     approvedToStartMs: spanMs(approved, started),
     runMs: spanMs(started, opened),
@@ -79,8 +78,8 @@ export function humanTouches(history) {
 }
 
 /**
- * Tokens per delivered feature: only features whose history has a `pr-opened`
- * event count. A delivered feature with no recorded usage is `null` and is
+ * Tokens per delivered feature: only features whose history has a delivery marker
+ * (`pr-opened` or `landed`) count. A delivered feature with no recorded usage is `null` and is
  * excluded from the mean.
  *
  * @param {Object<string, Object[]>} histories - feature → events
@@ -92,7 +91,7 @@ export function tokensPerDeliveredFeature(histories) {
     return { perFeature, mean: null };
   }
   for (const [feature, history] of Object.entries(histories)) {
-    if (ofType(history, EVENT.PR_OPENED).length === 0) continue;
+    if (!eventsOf(history).some(isDeliveryMarker)) continue;
     const { total } = totalUsage(history);
     perFeature[feature] = total > 0 ? total : null;
   }

@@ -128,3 +128,29 @@ test('tokensPerDeliveredFeature: non-array and malformed histories are skipped',
   const r = tokensPerDeliveredFeature({ a: null, b: 'x', c: [null, {}] });
   assert.deepEqual(r, { perFeature: {}, mean: null });
 });
+
+// ── `landed` is a delivery marker exactly like `pr-opened` ─────────────────
+
+test('stageDurations: landed twin gives the same spans as pr-opened', () => {
+  const base = [ev('approved', T0), ev('deliver-started', T1)];
+  assert.deepEqual(stageDurations([...base, ev('landed', T3)]), stageDurations([...base, ev('pr-opened', T3)]));
+});
+
+test('stageDurations: pr-opened and landed together use the last marker once', () => {
+  const h = [ev('approved', T0), ev('deliver-started', T1), ev('pr-opened', T2), ev('landed', T3)];
+  assert.deepEqual(stageDurations(h), { approvedToStartMs: 60000, runMs: 540000, totalMs: 600000 });
+});
+
+test('stageDurations: landed with no deliver-started nulls the run spans, never throws', () => {
+  assert.deepEqual(stageDurations([ev('approved', T0), ev('landed', T3)]),
+    { approvedToStartMs: null, runMs: null, totalMs: 600000 });
+  for (const bad of [[], null, undefined, 'x']) assert.deepEqual(stageDurations(bad), NULL_DURATIONS);
+});
+
+test('tokensPerDeliveredFeature: landed twin counts like pr-opened, once when both are present', () => {
+  const usage = attempt({ input: 10, output: 5, total: 15 });
+  const viaPr = tokensPerDeliveredFeature({ a: [usage, ev('pr-opened', T3)] });
+  assert.deepEqual(tokensPerDeliveredFeature({ a: [usage, ev('landed', T3)] }), viaPr);
+  assert.deepEqual(tokensPerDeliveredFeature({ a: [usage, ev('pr-opened', T2), ev('landed', T3)] }), viaPr);
+  assert.deepEqual(tokensPerDeliveredFeature({ a: [] }), { perFeature: {}, mean: null });
+});
