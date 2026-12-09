@@ -119,7 +119,7 @@ EOF
 
 run_verify() {
   local out rc=0
-  out=$(bash "$SCRIPT_DIR/check-verify.sh" "$VERIFY") || rc=$?
+  out=$(bash "$SCRIPT_DIR/check-verify.sh" "$VERIFY" 2>&1) || rc=$?
   if [[ "$rc" -ne 0 ]]; then
     printf '%s\n' "$out" >&2
     fail "verify exited $rc"
@@ -157,7 +157,7 @@ main() {
 
   git fetch --quiet "$REMOTE" "$BASE" || fail "git fetch $REMOTE $BASE failed"
   local base_before
-  base_before=$(git rev-parse "$REMOTE/$BASE")
+  base_before=$(git rev-parse "$REMOTE/$BASE") || fail "cannot read ref $REMOTE/$BASE after fetch"
 
   run_verify
   if sync_with_base; then run_verify; fi

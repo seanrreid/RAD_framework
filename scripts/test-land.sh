@@ -24,7 +24,9 @@
 #   F1 base unmoved                        → fast-forward, `landed` line
 #   M1 base moved                          → merge, re-verify, push
 #   M2 merge conflict                      → 1, merge aborted, nothing pushed
+#   M3 re-verify fails after the merge     → 1, nothing pushed, its output replayed
 #   A1 approval integrity fails            → 1, nothing pushed
+#   A2 approval integrity fails on a merged tip → 1, nothing pushed
 #   P1 push rejected (base moved again)    → 1, no force, remote untouched
 #
 # Usage: scripts/test-land.sh   (exit 0 = all assertions pass)
@@ -235,8 +237,10 @@ new_case m1 "Tier: light" "$FEATURE_FILE"
 advance_remote_base src/other.txt "other"
 before=$(remote_base_sha)
 orig_head=$(work_head_sha)
-RAD_LAND=true run_land --verify "$VERIFY_OK"
+count_file="$CASE_DIR/verify-count"
+RAD_LAND=true run_land --verify "echo x >> '$count_file'"
 assert_eq "M1 exits 0" "$EXIT_LANDED" "$RC"
+assert_eq "M1 verify ran twice (before and after the merge)" "2" "$(wc -l < "$count_file" | tr -d ' ')"
 new_head=$(work_head_sha)
 assert_eq "M1 remote base is the merged tip" "$new_head" "$(remote_base_sha)"
 assert_eq "M1 branch tip is a merge of origin/base" "2" "$(git -C "$CASE_WORK" rev-list --parents -n 1 HEAD | wc -w | tr -d ' ' | awk '{print $1-1}')"
@@ -254,6 +258,16 @@ assert_eq "M2 branch tip unchanged" "$orig_head" "$(work_head_sha)"
 assert_eq "M2 merge aborted (no MERGE_HEAD)" "1" "$(git -C "$CASE_WORK" rev-parse -q --verify MERGE_HEAD >/dev/null; echo $?)"
 assert_eq "M2 working tree clean" "" "$(git -C "$CASE_WORK" status --porcelain)"
 
+new_case m3 "Tier: light" "$FEATURE_FILE"
+advance_remote_base src/other.txt "other"
+before=$(remote_base_sha)
+# Passes the first run, fails the second (the post-merge re-verify).
+once_cmd="if [ -f '$CASE_DIR/ran' ]; then echo second-run-failed; exit 1; fi; touch '$CASE_DIR/ran'"
+RAD_LAND=true run_land --verify "$once_cmd"
+assert_eq "M3 re-verify fails after merge: exits 1" "$EXIT_FAILED" "$RC"
+assert_eq "M3 nothing pushed" "$before" "$(remote_base_sha)"
+assert_contains "M3 failure output is replayed" "second-run-failed" "$OUT"
+
 # ── A: approval integrity ─────────────────────────────────────────────────────
 echo "A: approval integrity"
 
@@ -263,6 +277,14 @@ before=$(remote_base_sha)
 RAD_LAND=true run_land --verify "$VERIFY_OK"
 assert_eq "A1 approval fails: exits 1" "$EXIT_FAILED" "$RC"
 assert_eq "A1 nothing pushed" "$before" "$(remote_base_sha)"
+
+new_case a2 "Tier: light" "$FEATURE_FILE"
+advance_remote_base src/other.txt "other"
+touch "$CASE_WORK/.approval-fails"
+before=$(remote_base_sha)
+RAD_LAND=true run_land --verify "$VERIFY_OK"
+assert_eq "A2 approval fails on a merged tip: exits 1" "$EXIT_FAILED" "$RC"
+assert_eq "A2 nothing pushed" "$before" "$(remote_base_sha)"
 
 # ── P: push rejected ──────────────────────────────────────────────────────────
 echo "P: push rejected"
