@@ -1,7 +1,10 @@
 # Plan: rad land — `landed` as a first-class delivery marker
 Created: 2026-12-09
 Author: developer
-Status: pending-review
+Status: approved
+Approved-By: sean@torchcodelab.com
+Approved-At: 2026-12-09T20:15:29.845Z
+Recorded-By: sean@torchcodelab.com
 Branch: rad/rad-land-event
 Source-Author: none (no source issue)
 Source-Comments: none
