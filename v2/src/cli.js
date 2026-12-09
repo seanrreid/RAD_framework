@@ -57,7 +57,12 @@ export function main(argv, io = {}) {
   const parse = parseSpec(text);
   let failures = lintStatic(parse);
   if (failures.length === 0 && args.exec) {
-    failures = run(parse, { cwd: args.cwd ?? io.cwd ?? process.cwd() });
+    try {
+      failures = run(parse, { cwd: args.cwd ?? io.cwd ?? process.cwd() });
+    } catch (e) {
+      err(`rad-lint: executing stage failed: ${e.message}`);
+      return EXIT_USAGE;
+    }
   }
   for (const f of failures) out(format(args.spec, f));
   return failures.length === 0 ? EXIT_CLEAN : EXIT_LINT_FAILED;

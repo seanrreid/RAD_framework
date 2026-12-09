@@ -86,6 +86,13 @@ test('[R6] --exec on a clean spec invokes the runner with --cwd and maps its fai
   assert.deepEqual(lines.out, ['prd.md:7: R6 check C1 passes pre-change']);
 });
 
+test('[R6] a throwing runner (e.g. temp dir unavailable) exits 2 with a message, not a stack trace', () => {
+  const { io, lines } = harness({ 'prd.md': CLEAN_SPEC });
+  io.runChecks = () => { throw new Error('ENOSPC: no space left on device'); };
+  assert.equal(main(['prd.md', '--exec'], io), 2);
+  assert.match(lines.err.join('\n'), /executing stage failed: ENOSPC/);
+});
+
 test('[R6] --exec with a clean runner exits 0', () => {
   const { io, lines } = harness({ 'prd.md': CLEAN_SPEC });
   assert.equal(main(['prd.md', '--exec'], io), 0);

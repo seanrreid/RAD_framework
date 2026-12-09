@@ -44,7 +44,8 @@ export function makeThrowawayHome() {
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-const DEFAULT_TIMEOUT_MS = 60_000;
+// Unmeasured default (plan Risks: check timeout); matches the plan's CHECK_TIMEOUT_MS.
+export const CHECK_TIMEOUT_MS = 120_000;
 const NAME_PATTERN_FLAG = '--test-name-pattern';
 
 /** Default runner: the check command through `sh -c` with the given cwd, env and timeout. */
@@ -77,7 +78,7 @@ function baselineFailure(check) {
  * @param {{ cwd: string, env?: object, run?: Function, timeoutMs?: number }} opts
  * @returns {Array<{line:number, rule:string, message:string}>}
  */
-export function runChecks(spec, { cwd, env, run = defaultRun, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export function runChecks(spec, { cwd, env, run = defaultRun, timeoutMs = CHECK_TIMEOUT_MS } = {}) {
   if (!spec || spec.ok === false || !Array.isArray(spec.checks)) {
     return [fail(0, 'cannot execute checks: spec did not parse')];
   }
