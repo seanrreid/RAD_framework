@@ -13,8 +13,8 @@ const BIN = fileURLToPath(new URL('../bin/rad-lint', import.meta.url));
 
 const CLEAN_SPEC = `Intent: do a thing
 Non-goals: nothing else
-Scope: v2/src/a.js
-Frozen: v2/test/**
+Scope: v3/src/a.js
+Frozen: v3/test/**
 Assumptions: none
 
 ## Rules
@@ -28,8 +28,8 @@ E3. {zero} zero items -> error (R2)
 N/A {non-array}: not applicable to markdown.
 
 ## Checks
-C1  [R1,E1,E2]: node --test v2/test/
-C2  [R2,E3]: node --test v2/test/
+C1  [R1,E1,E2]: node --test v3/test/
+C2  [R2,E3]: node --test v3/test/
 
 ## Done
 All checks pass.
@@ -110,14 +110,14 @@ test('[R6] the bin wrapper runs end to end: exit 2 on usage, 2 on unreadable fil
   assert.equal(spawnSync(BIN, ['/nonexistent/spec.md'], { encoding: 'utf8' }).status, 2);
 });
 
-test('[R6] v2/bin/rad-lint is committed mode 100755', () => {
-  const out = execFileSync('git', ['ls-files', '-s', 'v2/bin/rad-lint'], { cwd: REPO, encoding: 'utf8' });
+test('[R6] v3/bin/rad-lint is committed mode 100755', () => {
+  const out = execFileSync('git', ['ls-files', '-s', 'v3/bin/rad-lint'], { cwd: REPO, encoding: 'utf8' });
   assert.match(out, /^100755 /);
 });
 
 // --- Task 4.1: dogfood, template, tag scan -------------------------------------------------
 
-const PRD_PATH = fileURLToPath(new URL('../../docs/rad-v2-prd.md', import.meta.url));
+const PRD_PATH = fileURLToPath(new URL('../../docs/rad-v3-prd.md', import.meta.url));
 const TEMPLATE_PATH = fileURLToPath(new URL('../templates/spec.md', import.meta.url));
 const TEST_DIR = fileURLToPath(new URL('./', import.meta.url));
 const REQUIRED = ['Intent', 'Non-goals', 'Scope', 'Rules', 'Edge cases', 'Checks', 'Done', 'Assumptions'];
@@ -147,7 +147,7 @@ function missingTags(files, required) {
 
 function testFiles() {
   const files = readdirSync(TEST_DIR).filter((f) => f.endsWith('.test.js')).map((f) => join(TEST_DIR, f));
-  assert.ok(files.length > 0, 'no v2/test/*.test.js files found');
+  assert.ok(files.length > 0, 'no v3/test/*.test.js files found');
   return files;
 }
 

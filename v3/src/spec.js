@@ -1,4 +1,4 @@
-// Spec parser for the RAD v2 spec format (see docs/rad-v2-prd.md, the real fixture).
+// Spec parser for the RAD v3 spec format (see docs/rad-v3-prd.md, the real fixture).
 // Pure and non-throwing: bad input yields a structured failure, never an exception.
 // Duplicate IDs are retained so the linter can flag them.
 

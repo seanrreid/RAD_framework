@@ -24,11 +24,11 @@ function extractShellPattern(shText) {
 test('[R5] normalisePath strips ./ and collapses redundant separators', () => {
   assert.deepEqual(normalisePath('./harness/x.js'), { ok: true, path: 'harness/x.js' });
   assert.deepEqual(normalisePath('a//b/./c'), { ok: true, path: 'a/b/c' });
-  assert.deepEqual(normalisePath('v2/test/'), { ok: true, path: 'v2/test/' });
+  assert.deepEqual(normalisePath('v3/test/'), { ok: true, path: 'v3/test/' });
 });
 
 test('[R5] normalisePath rejects .., absolute, backslash and empty input', () => {
-  for (const bad of ['v2/../harness/x.js', '../x', '/etc/passwd', 'a\\b', '', '   ', '.', './', undefined, null, 5]) {
+  for (const bad of ['v3/../harness/x.js', '../x', '/etc/passwd', 'a\\b', '', '   ', '.', './', undefined, null, 5]) {
     assert.equal(normalisePath(bad).ok, false, String(bad));
   }
 });
@@ -38,54 +38,54 @@ test('[R5] isProtected: protected paths match, including via ./ prefix', () => {
     '.agents/state/f/events.jsonl', 'docs/gates.yaml', 'x/matrix.yml']) {
     assert.equal(isProtected(p), true, p);
   }
-  for (const p of ['v2/src/spec.js', 'docs/rad-v2-prd.md', 'myharness/x.js']) assert.equal(isProtected(p), false, p);
+  for (const p of ['v3/src/spec.js', 'docs/rad-v3-prd.md', 'myharness/x.js']) assert.equal(isProtected(p), false, p);
 });
 
 test('[R5] isProtected fails closed on rejected paths', () => {
-  for (const bad of ['v2/../harness/x.js', '/etc/passwd', '', undefined]) assert.equal(isProtected(bad), true, String(bad));
+  for (const bad of ['v3/../harness/x.js', '/etc/passwd', '', undefined]) assert.equal(isProtected(bad), true, String(bad));
 });
 
 test('[R5] isManifest recognises package manifests and lockfiles', () => {
-  for (const p of ['package.json', 'v2/package.json', 'pnpm-lock.yaml', 'Cargo.lock', 'go.mod']) assert.equal(isManifest(p), true, p);
-  for (const p of ['v2/src/package.js', 'docs/package.md', '']) assert.equal(isManifest(p), false, p);
+  for (const p of ['package.json', 'v3/package.json', 'pnpm-lock.yaml', 'Cargo.lock', 'go.mod']) assert.equal(isManifest(p), true, p);
+  for (const p of ['v3/src/package.js', 'docs/package.md', '']) assert.equal(isManifest(p), false, p);
 });
 
 test('[R5] isCiFile recognises CI workflow files', () => {
   for (const p of ['.github/workflows/ci.yml', '.gitlab-ci.yml', 'Jenkinsfile', '.circleci/config.yml']) assert.equal(isCiFile(p), true, p);
-  for (const p of ['.github/CODEOWNERS', 'v2/src/ci.js', '']) assert.equal(isCiFile(p), false, p);
+  for (const p of ['.github/CODEOWNERS', 'v3/src/ci.js', '']) assert.equal(isCiFile(p), false, p);
 });
 
 test('[R5] isConfigFile recognises schema and config files', () => {
   for (const p of ['.rad/config.yml', 'tsconfig.json', 'vite.config.ts', '.env.local', 'db/schema.sql', 'app.yaml', 'db/migrations/001.sql']) {
     assert.equal(isConfigFile(p), true, p);
   }
-  for (const p of ['v2/src/spec.js', 'README.md', '']) assert.equal(isConfigFile(p), false, p);
+  for (const p of ['v3/src/spec.js', 'README.md', '']) assert.equal(isConfigFile(p), false, p);
 });
 
 test('[R5] hasWildcard detects glob characters', () => {
-  for (const p of ['v2/**', 'a/*.js', 'a/?.js', 'a/{b,c}.js', 'a/[ab].js']) assert.equal(hasWildcard(p), true, p);
-  for (const p of ['v2/src/spec.js', '', undefined]) assert.equal(hasWildcard(p), false, String(p));
+  for (const p of ['v3/**', 'a/*.js', 'a/?.js', 'a/{b,c}.js', 'a/[ab].js']) assert.equal(hasWildcard(p), true, p);
+  for (const p of ['v3/src/spec.js', '', undefined]) assert.equal(hasWildcard(p), false, String(p));
 });
 
 test('[R29] coveredBy: a directory with trailing slash is covered by a glob containing it', () => {
-  assert.equal(coveredBy('v2/test/', ['v2/test/**']), true);
-  assert.equal(coveredBy('v2/test/a.test.js', ['v2/test/**']), true);
-  assert.equal(coveredBy('v2/test/', ['v2/**']), true);
-  assert.equal(coveredBy('v2/src/', ['v2/test/**']), false);
+  assert.equal(coveredBy('v3/test/', ['v3/test/**']), true);
+  assert.equal(coveredBy('v3/test/a.test.js', ['v3/test/**']), true);
+  assert.equal(coveredBy('v3/test/', ['v3/**']), true);
+  assert.equal(coveredBy('v3/src/', ['v3/test/**']), false);
 });
 
 test('[R29] coveredBy: * does not cross directories, directory globs cover their contents', () => {
-  assert.equal(coveredBy('v2/test/a.js', ['v2/test/*.js']), true);
-  assert.equal(coveredBy('v2/test/sub/a.js', ['v2/test/*.js']), false);
-  assert.equal(coveredBy('v2/test/sub/a.js', ['v2/test/']), true);
-  assert.equal(coveredBy('v2/x.js', ['v2/**/x.js']), true);
+  assert.equal(coveredBy('v3/test/a.js', ['v3/test/*.js']), true);
+  assert.equal(coveredBy('v3/test/sub/a.js', ['v3/test/*.js']), false);
+  assert.equal(coveredBy('v3/test/sub/a.js', ['v3/test/']), true);
+  assert.equal(coveredBy('v3/x.js', ['v3/**/x.js']), true);
 });
 
 test('[R29] coveredBy: empty, invalid and non-array inputs are not covered', () => {
-  assert.equal(coveredBy('v2/test/a.js', []), false);
-  assert.equal(coveredBy('', ['v2/**']), false);
-  assert.equal(coveredBy('v2/../x', ['**']), false);
-  assert.equal(coveredBy('v2/x', undefined), false);
+  assert.equal(coveredBy('v3/test/a.js', []), false);
+  assert.equal(coveredBy('', ['v3/**']), false);
+  assert.equal(coveredBy('v3/../x', ['**']), false);
+  assert.equal(coveredBy('v3/x', undefined), false);
 });
 
 test('[R5] drift: JS SELF_PROTECTED_PATTERN equals the pattern in scripts/lib/plan-paths.sh', () => {
@@ -101,8 +101,8 @@ test('[R5] drift: extraction fails loudly when the pattern line is absent', () =
 
 const VALID_SPEC = `Intent: do a thing
 Non-goals: nothing else
-Scope: v2/src/a.js
-Frozen: v2/test/**
+Scope: v3/src/a.js
+Frozen: v3/test/**
 Assumptions: none
 
 ## Rules
@@ -116,8 +116,8 @@ E3. {zero} zero items -> error (R2)
 N/A {non-array}: not applicable to markdown.
 
 ## Checks
-C1  [R1,E1,E2]: node --test v2/test/
-C2  [R2,E3]: node --test v2/test/
+C1  [R1,E1,E2]: node --test v3/test/
+C2  [R2,E3]: node --test v3/test/
 
 ## Done
 All checks pass.
@@ -234,7 +234,7 @@ test('[R4][E39] an empty spec reports no category result of its own and never th
 const withHeader = (name, value) => VALID_SPEC.replace(/^Scope: .*$/m, (m) => (
   name === 'Scope' ? `Scope: ${value}` : `${m}\n${name}: ${value}`));
 const sizeOf = (text) => computeSize(parseSpec(text));
-const SMALL_SCOPE = 'v2/src/a.js, v2/src/b.js';
+const SMALL_SCOPE = 'v3/src/a.js, v3/src/b.js';
 
 test('[R5][E4] empty Scope fails, missing Scope fails', () => {
   assert.deepEqual(lintSize(parseSpec(withHeader('Scope', ''))).map((f) => f.message), ['Scope is empty']);
@@ -244,27 +244,27 @@ test('[R5][E4] empty Scope fails, missing Scope fails', () => {
 
 test('[R5][E5] explicit file list of up to five files is small', () => {
   assert.equal(sizeOf(VALID_SPEC).size, 'small');
-  assert.equal(sizeOf(withHeader('Scope', 'v2/a.js, v2/b.js, v2/c.js, v2/d.js, v2/e.js')).size, 'small');
+  assert.equal(sizeOf(withHeader('Scope', 'v3/a.js, v3/b.js, v3/c.js, v3/d.js, v3/e.js')).size, 'small');
 });
 
 test('[R5][E5] wildcard Scope is normal', () => {
-  const r = sizeOf(withHeader('Scope', 'v2/**'));
+  const r = sizeOf(withHeader('Scope', 'v3/**'));
   assert.equal(r.size, 'normal');
   assert.match(r.reasons.join(), /wildcard/);
-  assert.equal(sizeOf(withHeader('Scope', 'v2/src/')).size, 'normal');
+  assert.equal(sizeOf(withHeader('Scope', 'v3/src/')).size, 'normal');
 });
 
 test('[R5][E5] six files is normal; a Frozen file is not counted', () => {
-  const six = 'v2/a.js, v2/b.js, v2/c.js, v2/d.js, v2/e.js, v2/f.js';
+  const six = 'v3/a.js, v3/b.js, v3/c.js, v3/d.js, v3/e.js, v3/f.js';
   assert.equal(sizeOf(withHeader('Scope', six)).size, 'normal');
-  const fiveAndFrozen = 'v2/a.js, v2/b.js, v2/c.js, v2/d.js, v2/e.js, v2/test/x.test.js';
+  const fiveAndFrozen = 'v3/a.js, v3/b.js, v3/c.js, v3/d.js, v3/e.js, v3/test/x.test.js';
   assert.equal(sizeOf(withHeader('Scope', fiveAndFrozen)).size, 'small');
 });
 
 test('[R5][E5] each force-normal class makes size normal, naming the file', () => {
   const classes = {
     protected: 'harness/x.js',
-    manifest: 'v2/package.json',
+    manifest: 'v3/package.json',
     lockfile: 'pnpm-lock.yaml',
     ci: '.github/workflows/ci.yml',
     config: 'tsconfig.json',
@@ -272,14 +272,14 @@ test('[R5][E5] each force-normal class makes size normal, naming the file', () =
     'high-risk': 'src/auth/login.js',
   };
   for (const [label, file] of Object.entries(classes)) {
-    const r = sizeOf(withHeader('Scope', `v2/src/a.js, ${file}`));
+    const r = sizeOf(withHeader('Scope', `v3/src/a.js, ${file}`));
     assert.equal(r.size, 'normal', label);
     assert.ok(r.reasons.some((x) => x.includes(file)), `${label}: ${r.reasons}`);
   }
 });
 
 test('[R5][E14] a declared deletion forces normal; Deletes: none does not', () => {
-  assert.equal(sizeOf(withHeader('Deletes', 'v2/src/old.js')).size, 'normal');
+  assert.equal(sizeOf(withHeader('Deletes', 'v3/src/old.js')).size, 'normal');
   assert.equal(sizeOf(withHeader('Deletes', 'none')).size, 'small');
   assert.equal(sizeOf(withHeader('Deletes', '')).size, 'small');
 });
@@ -290,7 +290,7 @@ test('[R5][E26] a Credentials: exception forces normal; Credentials: none does n
 });
 
 test('[R5] declared small but computed normal fails naming both sizes', () => {
-  const text = withHeader('Scope', 'v2/**').replace('Frozen:', 'Size: small\nFrozen:');
+  const text = withHeader('Scope', 'v3/**').replace('Frozen:', 'Size: small\nFrozen:');
   const failures = lintSize(parseSpec(text));
   assert.equal(failures.length, 1, failureMessages(failures));
   assert.match(failures[0].message, /declared Size "small" disagrees with computed Size "normal"/);
@@ -312,7 +312,7 @@ test('[R5] computeSize on unparseable input is normal and never throws', () => {
 });
 
 test('[R29][E37] a spec with no Frozen: list fails', () => {
-  for (const text of [without(VALID_SPEC, 'Frozen:'), VALID_SPEC.replace('Frozen: v2/test/**', 'Frozen: none')]) {
+  for (const text of [without(VALID_SPEC, 'Frozen:'), VALID_SPEC.replace('Frozen: v3/test/**', 'Frozen: none')]) {
     const failures = lintFrozen(parseSpec(text));
     assert.equal(failures.length, 1, failureMessages(failures));
     assert.equal(failures[0].rule, 'R29');
@@ -321,22 +321,22 @@ test('[R29][E37] a spec with no Frozen: list fails', () => {
 });
 
 test('[R29][E37] a check naming a path outside Frozen fails naming check, path and line', () => {
-  const text = VALID_SPEC.replace('C2  [R2,E3]: node --test v2/test/', 'C2  [R2,E3]: node v2/bin/rad-lint docs/spec.md');
+  const text = VALID_SPEC.replace('C2  [R2,E3]: node --test v3/test/', 'C2  [R2,E3]: node v3/bin/rad-lint docs/spec.md');
   const failures = lintFrozen(parseSpec(text));
   assert.equal(failures.length, 2, failureMessages(failures));
-  assert.match(failures[0].message, /check C2 names path "v2\/bin\/rad-lint"/);
+  assert.match(failures[0].message, /check C2 names path "v3\/bin\/rad-lint"/);
   assert.match(failures[1].message, /"docs\/spec\.md"/);
   assert.equal(failures[0].line, text.split('\n').findIndex((l) => l.startsWith('C2')) + 1);
 });
 
 test('[R29][E37] a directory with a trailing slash inside a Frozen glob is covered', () => {
   assert.deepEqual(lintFrozen(parseSpec(VALID_SPEC)), []);
-  const text = VALID_SPEC.replace('Frozen: v2/test/**', 'Frozen: v2/other/**');
+  const text = VALID_SPEC.replace('Frozen: v3/test/**', 'Frozen: v3/other/**');
   assert.equal(lintFrozen(parseSpec(text)).length, 2);
 });
 
 test('[R29] commandPaths ignores flags and quoted patterns, finds operands and env assignments', () => {
-  assert.deepEqual(commandPaths("node --test --test-name-pattern='\\[R1\\]' v2/test/"), ['v2/test/']);
+  assert.deepEqual(commandPaths("node --test --test-name-pattern='\\[R1\\]' v3/test/"), ['v3/test/']);
   assert.deepEqual(commandPaths('bash -c "x" && node a/b.js; FOO=c/d.sh run'), ['a/b.js', 'c/d.sh']);
   assert.deepEqual(commandPaths('npm test'), []);
   assert.deepEqual(commandPaths(undefined), []);
@@ -345,7 +345,7 @@ test('[R29] commandPaths ignores flags and quoted patterns, finds operands and e
 });
 
 test('[R29] absolute and parent-traversal paths are never covered by Frozen', () => {
-  const text = VALID_SPEC.replace('node --test v2/test/', 'cat /etc/passwd');
+  const text = VALID_SPEC.replace('node --test v3/test/', 'cat /etc/passwd');
   assert.ok(lintFrozen(parseSpec(text)).some((f) => /\/etc\/passwd/.test(f.message)));
 });
 

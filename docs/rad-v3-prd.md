@@ -1,28 +1,34 @@
-# RAD v2 (working name; the old acronym is a backronym and may go)
-Size: normal   # computed: Scope uses a wildcard (v2/**), so R5 gives normal
+# RAD v3 (working name; the old acronym is a backronym and may go)
+Size: normal   # computed: Scope uses a wildcard (v3/**), so R5 gives normal
 
 Intent: The maintainer wants an agent-delivery workflow where the human types one command, reviews a
 spec, reviews a PR, and nothing else. RAD v1 steers the model with waves, per-wave gates,
 sub-agents and 13 commands; strong models one-shot the same change with far fewer human
-calls (Freehand, arXiv 2612.02442). v2 moves RAD's determinism out of the process and into
+calls (Freehand, arXiv 2612.02442). v3 moves RAD's determinism out of the process and into
 the spec: rules, edge cases and frozen checks are approved up front, one model session runs
 free against them, and a model-free end gate decides done. "Good" = a typical change costs
-the human two touchpoints and under ~10 minutes of attention, with an audit trail intact.
+the human two touchpoints and under ~10 minutes of attention, with an audit trail intact. The
+human is the one serial resource: generation is cheap, review is not. So the factory iterates freely
+inside its run, but what reaches the human is bounded by a hard review budget (a cap on reviewable
+lines) and a review-queue cap, and arrives with its evidence and its decisions attached.
 
 Non-goals:
 - Waves, plan documents, per-wave gates, sub-agents, wave hooks. Rejected as nostalgia.
 - Auto-approval of normal-size changes. Only `small` skips approval, and size is computed.
 - Auto-merge. The human merges.
-- Epics, playbooks, insights dashboards. Not in v1 of v2; revisit after the first cold run.
-- Strip-in-place of the old harness. v2 is built beside it and switched over whole.
+- Epics, playbooks, insights dashboards. Not in the first cut of v3; revisit after the first cold run.
+- Strip-in-place of the old harness. v3 is built beside it and switched over whole.
+- An AI reviewer in the first cut. Revisit with review-minutes data (Q14).
+- Auto-splitting an over-budget change into stacked PRs. The gate stops; the human re-shapes (R34).
+- Parallel runs beyond the review-queue cap (R37). The cap is the concurrency limit.
 
-Scope: v2/**, .claude/commands/rad.md, docs/rad-v2-*.md
+Scope: v3/**, .claude/commands/rad.md, docs/rad-v3-*.md
 Deletes: none
-Frozen: v2/test/**
+Frozen: v3/test/**
 Assumptions: none
 Credentials: none
 Budget: default   # absent or `default` means the size default (R13)
-# `v2/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
+# `v3/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
 # scripts/) are NOT edited until the switchover plan, which is its own approved spec.
 # `.claude/commands/rad.md` is hand-written and unmarked during the build (not a generated file, so
 # generated-drift ignores it); the switchover spec moves it to `.rad/skills/rad/SKILL.md` and regenerates.
@@ -41,8 +47,8 @@ R4.  Edge cases MAY carry a category tag: {empty}, {missing}, {zero}, {non-array
 R5.  THE system SHALL compute size from Scope. Size is `small` only if Scope is an explicit file
      list (no wildcards) of at most 5 files (Frozen files not counted), none of which is a protected path, a package
      manifest or lockfile, a CI workflow, or a schema/config file, AND the spec declares no
-     deletions (`Deletes:` empty) and no credential exceptions (R14). Otherwise size is
-     `normal`. IF the declared Size disagrees THEN lint SHALL fail.
+     deletions (`Deletes:` empty), no credential exceptions (R14) and no `Edits-tests:` entries
+     (R35). Otherwise size is `normal`. IF the declared Size disagrees THEN lint SHALL fail.
 R6.  THE static lint stage (R3-R5) SHALL run without executing any check. WHEN static lint passes
      THE executing stage SHALL run each check against the pre-change tree under the credential
      limits of R14, and SHALL fail if any check exits zero, unless the check is marked
@@ -53,15 +59,16 @@ R29. THE spec SHALL declare a `Frozen:` list (paths or globs) covering every fil
      SHALL fail. Implementation code that the tests import is not frozen.
 Approval
 R7.  WHEN size is `normal` THE system SHALL NOT start a run until an approval event exists whose
-     fingerprint equals the hash of Scope, Budget, Rules, Edge cases, Checks, Frozen and the contents
-     of the Frozen files.
+     fingerprint equals the hash of Scope, Budget, Review budget, Edits-tests, Rules, Edge cases,
+     Checks, Frozen and the contents of the Frozen files.
 R8.  WHEN size is `small` THE system SHALL start the run without an approval event.
 R9.  IF the spec or any Frozen file changes after approval THEN the approval SHALL be invalid.
 R27. THE system SHALL NOT start a run, of any size, unless the spec passes both lint stages
      (R3-R6, R29).
 R28. WHEN a run starts THE system SHALL record a run snapshot in the run-start event, for both sizes:
-     the commit holding the spec and the Frozen files, and the fingerprint of Scope, Budget, Rules,
-     Edge cases, Checks, Frozen and the Frozen files' contents. For `normal`, the snapshot fingerprint
+     the commit holding the spec and the Frozen files, and the fingerprint of Scope, Budget, Review
+     budget, Edits-tests, Rules, Edge cases, Checks, Frozen and the Frozen files' contents. For
+     `normal`, the snapshot fingerprint
      SHALL equal the approved fingerprint (R7). The snapshot, not the approval, is the baseline for
      R15, R17 and R18.
 Run
@@ -104,14 +111,55 @@ R17. THE end gate SHALL diff against the run snapshot (R28), excluding the spec 
 R18. IF by session end a Frozen file was modified or deleted, or a file was added inside the Frozen
      tree, THEN the system SHALL record a tamper event and include it in the PR body (visibility,
      not blocking).
+R32. THE end gate SHALL compute reviewable lines as added plus deleted lines in the diff against the
+     run snapshot (R28), using rename detection, excluding the spec, the Frozen files, files matched
+     by the config's generated-path list (lockfiles, generated and vendored code), and test files the
+     model added (reported, not counted). A wholly deleted file counts as one line: the reviewer reads
+     the file list, not the content. The generated-path list lives in config, a protected path, so
+     editing it is a `normal` spec.
+R33. THE system SHALL enforce a review budget on reviewable lines. Defaults come from config by size
+     (provisional, see Q12): small 100, normal 400. A spec may lower it (`Review budget:`). A `normal`
+     spec may raise it up to the hard cap (1000), and the raised value is part of the approved
+     fingerprint. A `small` spec may not raise it. An absent `Review budget:` means the size default.
+     The value must be a positive integer.
+R34. IF reviewable lines exceed the review budget THEN the end gate SHALL fail with the distinct reason
+     `over-review-budget` and R19 applies: the overage and the per-file counts are fed to the same
+     session as the retry message (a bounded minimize pass; checks must still pass). OTHERWISE, once
+     retries or budget are exhausted, the system SHALL stop with a report listing changed lines per
+     file and the rule-to-check matrix, keep the branch, and open no PR. It SHALL NOT split the change
+     or create any spec itself; the human re-shapes, and the report may be named in the next idea (R25).
+R35. WHEN the end gate runs THE system SHALL scan the diff for check-weakening signals: a modified or
+     deleted pre-existing test file that is not Frozen, an added skip/only/todo marker, an added
+     lint or type suppression, a lowered coverage or lint threshold. The signal list is one file in
+     the repo (heuristic). IF a signal is found and the spec's `Edits-tests:` list does not name the
+     file THEN the gate SHALL fail (R19 applies); IF it is named THEN the finding goes in the PR body
+     (R38). A non-empty `Edits-tests:` forces size `normal` (R5).
+R36. IF a retry after a gate failure produces a diff identical to the previous attempt's diff and the
+     same set of failing checks THEN the system SHALL stop with a report without consuming further
+     retries. Retries are for progress, not repetition.
 R19. IF the end gate fails AND retries remain (default 2) AND budget remains THEN the system SHALL
      feed the failing output to the same session and re-run the gate; OTHERWISE stop with a
      report, keep the branch, open no PR.
 Delivery
 R20. WHEN the end gate passes THE system SHALL open a PR whose body has the rule-to-check trace
-     matrix, check results, spend, attempts and tamper events.
+     matrix, check results, spend, attempts and tamper events, in the order fixed by R38.
 R21. THE system SHALL append approval, run-start and gate-result events to an append-only log per spec.
+     Every gate-result event SHALL carry reviewable lines and the cap in force (R32, R33), so
+     recalibrating the cap is a query, not a project.
 R22. THE system SHALL NOT merge a PR.
+R37. WHEN a run is requested AND the number of delivered v3 PRs that are still open (neither merged
+     nor closed) is at or above the review-queue cap (config; default 2) THEN the system SHALL
+     refuse to start the run and name the open PRs. Drafting and approval are not affected. IF the
+     open-PR count cannot be determined (offline, host CLI error) THEN the run SHALL be refused
+     (fail closed). The cap is the concurrency limit; changing it means editing config, a protected
+     path, hence a `normal` spec.
+R38. THE PR body SHALL lead with, in this order: intent (from the spec), the session's decision log
+     verbatim, check-weakening and tamper findings (R18, R35), reviewable lines against the cap, then
+     the rule-to-check trace matrix, results, spend and attempts. The session SHALL write a decision
+     log to a run-directory file outside the repository tree, stating what it chose beyond the
+     rules and what it ruled out. IF the log is missing or empty THEN the end gate SHALL fail. The
+     gate checks structure only; whether the decisions are right is the human's call. A summary never
+     replaces the evidence.
 Provenance
 R23. WHEN a run starts THE system SHALL record the adapter and the exact model in the run-start
      event, and every gate-result event SHALL carry the same pair per attempt. IF the model cannot
@@ -182,40 +230,66 @@ E41. the adapter reports no per-turn spend -> run refused, unless config selects
 E42. the session calls `rad blocked` -> run ends, blocked event with reason, report, branch kept, no PR (R30)
 E43. `rad blocked` after a failed gate attempt -> no further retry is consumed or started   (R19, R30)
 E44. drafting requests bash, web or any tool outside its allowlist -> denied                (R31)
+E45. {zero} reviewable lines exactly at the budget -> passes; one over -> `over-review-budget`   (R33, R34)
+E46. {zero} `Review budget:` is zero, negative, or not an integer -> lint fails                    (R33)
+E47. `small` spec declares a Review budget above the small default -> lint fails                  (R33)
+E48. `normal` spec declares a Review budget above the hard cap -> lint fails                      (R33)
+E49. diff touches only lockfile or generated paths -> zero reviewable lines                       (R32)
+E50. a pure rename -> not counted as added plus deleted lines                                     (R32)
+E51. a wholly deleted file -> counts as one line                                                  (R32)
+E52. over budget with retries remaining -> overage fed back; an under-budget retry goes on to the PR (R34, R19)
+E53. over budget after retries or budget are exhausted -> stop, per-file report, branch kept, no PR (R34)
+E54. model edits a pre-existing, non-Frozen test not named in `Edits-tests:` -> gate fails        (R35)
+E55. model adds a skip/only/todo marker or a lint or type suppression -> gate fails              (R35)
+E56. model lowers a coverage or lint threshold -> gate fails                                      (R35)
+E57. spec names a file in `Edits-tests:` -> computed size is `normal`; the edit is reported       (R5, R35)
+E58. a retry yields a byte-identical diff and the same failing checks -> stop, no further retry  (R36)
+E59. open v3 PRs at the queue cap -> run refused, PRs named; drafting and approval still work    (R37)
+E60. open-PR count unavailable (offline or host CLI error) -> run refused, fail closed           (R37)
+E61. {missing} decision log missing or empty -> end gate fails                                    (R38)
+E62. weakening or tamper findings present -> they appear above the trace matrix in the PR body   (R38)
 N/A {non-array}: specs are markdown parsed into sections, not JSON arrays.
 
 ## Checks   (frozen at the run snapshot; the model may add tests, never edit or delete Frozen files)
 Test titles carry rule/edge tags, e.g. `test('[R3][E3] lint rejects duplicate rule IDs', ...)`.
-C1  [R1,E1]:        node --test --test-name-pattern='\[R1\]' v2/test/
-C2  [R2]:           node --test --test-name-pattern='\[R2\]' v2/test/
-C3  [R3,R29,E2,E3,E37]: node --test --test-name-pattern='\[R3\]|\[R29\]' v2/test/
-C4  [R4,E39]:       node --test --test-name-pattern='\[R4\]' v2/test/
-C5  [R5,E4,E5,E14]: node --test --test-name-pattern='\[R5\]' v2/test/
-C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v2/test/
-C7  [R7,R8,R9,R27,R28,E7,E35,E36]: node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]|\[R27\]|\[R28\]' v2/test/
-C8  [R10,R11,E18,E19]: node --test --test-name-pattern='\[R10\]|\[R11\]' v2/test/
-C9  [R12,R13,E10,E20,E21,E22,E40,E41]: node --test --test-name-pattern='\[R12\]|\[R13\]' v2/test/
-C10 [R14,E25,E26,E27,E34]: node --test --test-name-pattern='\[R14\]' v2/test/
-C11 [R15,R18,E8,E38]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v2/test/
-C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v2/test/
-C13 [R19,R30,E11,E42,E43]: node --test --test-name-pattern='\[R19\]|\[R30\]' v2/test/
-C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v2/test/
-C16 [R23,E23,E24]: node --test --test-name-pattern='\[R23\]' v2/test/
-C17 [R24,R25,R26,R31,E28,E29,E30,E31,E32,E33,E44]: node --test --test-name-pattern='\[R24\]|\[R25\]|\[R26\]|\[R31\]' v2/test/
+C1  [R1,E1]:        node --test --test-name-pattern='\[R1\]' v3/test/
+C2  [R2]:           node --test --test-name-pattern='\[R2\]' v3/test/
+C3  [R3,R29,E2,E3,E37]: node --test --test-name-pattern='\[R3\]|\[R29\]' v3/test/
+C4  [R4,E39]:       node --test --test-name-pattern='\[R4\]' v3/test/
+C5  [R5,E4,E5,E14]: node --test --test-name-pattern='\[R5\]' v3/test/
+C6  [R6,E6,E16,E17]: node --test --test-name-pattern='\[R6\]' v3/test/
+C7  [R7,R8,R9,R27,R28,E7,E35,E36]: node --test --test-name-pattern='\[R7\]|\[R8\]|\[R9\]|\[R27\]|\[R28\]' v3/test/
+C8  [R10,R11,E18,E19]: node --test --test-name-pattern='\[R10\]|\[R11\]' v3/test/
+C9  [R12,R13,E10,E20,E21,E22,E40,E41]: node --test --test-name-pattern='\[R12\]|\[R13\]' v3/test/
+C10 [R14,E25,E26,E27,E34]: node --test --test-name-pattern='\[R14\]' v3/test/
+C11 [R15,R18,E8,E38]:   node --test --test-name-pattern='\[R15\]|\[R18\]' v3/test/
+C12 [R16,R17,E9,E12,E13,E15]: node --test --test-name-pattern='\[R16\]|\[R17\]' v3/test/
+C13 [R19,R30,E11,E42,E43]: node --test --test-name-pattern='\[R19\]|\[R30\]' v3/test/
+C14 [R20,R21,R22]:  node --test --test-name-pattern='\[R20\]|\[R21\]|\[R22\]' v3/test/
+C16 [R23,E23,E24]: node --test --test-name-pattern='\[R23\]' v3/test/
+C17 [R24,R25,R26,R31,E28,E29,E30,E31,E32,E33,E44]: node --test --test-name-pattern='\[R24\]|\[R25\]|\[R26\]|\[R31\]' v3/test/
+C18 [R32,R33,E45,E46,E47,E48,E49,E50,E51]: node --test --test-name-pattern='\[R32\]|\[R33\]' v3/test/
+C19 [R34,R36,E52,E53,E58]: node --test --test-name-pattern='\[R34\]|\[R36\]' v3/test/
+C20 [R35,E54,E55,E56,E57]: node --test --test-name-pattern='\[R35\]' v3/test/
+C21 [R37,E59,E60]: node --test --test-name-pattern='\[R37\]' v3/test/
+C22 [R38,E61,E62]: node --test --test-name-pattern='\[R38\]' v3/test/
 
 ## Done
-All checks pass. Scope clean. No frozen file modified. This PRD lints clean under v2's own lint.
+All checks pass. Scope clean. No frozen file modified. This PRD lints clean under v3's own lint.
 
 ## Build order   (each step is independently useful; first two work on v1 output today)
 M1. Spec format + lint (R3-R6, R29) plus the scrubbed-environment helper (R14) that the executing
     stage needs. Mostly pure functions, test-first. Dogfood: lint this file.
-M2. End gate as a standalone command (R15-R18), runnable against any branch, including v1 deliveries.
+M2. End gate as a standalone command (R15-R18, R32-R35), runnable against any branch, including v1
+    deliveries. The review budget and weakening scan are pure functions of a diff: first to dogfood,
+    and the quickest way to measure how many v1 deliveries would have been over budget (Q12).
 M3. Approval, run snapshot + fingerprint, ported minimally from harness/events.js (R7-R9, R21, R27, R28).
 M4. Runner: starts with a spike (is per-turn spend observable in a headless session? see Q11), then
-    prompt, meter, blocked exit, ceilings, retry loop; reuses M1's scrubbed env (R10-R14, R19, R30).
-M5. `/rad` command, draft step, PR body (R1, R2, R20, R22, R24-R26, R31). First cold run: v2 builds something
-    not yet built, from a one-line idea, on a normal-size spec.
-Then: switchover spec (protected paths; normal size) deletes v1 and renames v2/.
+    prompt, meter, blocked exit, ceilings, retry loop, no-progress stop, queue cap; reuses M1's
+    scrubbed env (R10-R14, R19, R30, R36, R37).
+M5. `/rad` command, draft step, PR body with decision log (R1, R2, R20, R22, R24-R26, R31, R38). First
+    cold run: v3 builds something not yet built, from a one-line idea, on a normal-size spec.
+Then: switchover spec (protected paths; normal size) deletes v1 and renames v3/.
 
 ## Technical notes
 Node with node:test and no new dependencies (AGENTS.md: never assume a library). Plain git and
@@ -235,7 +309,7 @@ Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the huma
     `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
     trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
-Q4. DECIDED (#244): v1 of v2 runs the session credential-free (scrubbed env, throwaway HOME); the
+Q4. DECIDED (#244): the first cut of v3 runs the session credential-free (scrubbed env, throwaway HOME); the
     harness owns push, gh and PR creation. The maintainer's deliveries need no mid-session credentials.
     DEFERRED hardening behind the same interface: an OS sandbox (container, or sandbox-exec, which
     Apple has deprecated) for filesystem reads and network policy. RESIDUAL RISK until then: the
@@ -252,7 +326,7 @@ Q6. Provider parity (Codex, others) at launch or later.
 Q7. Do playbooks survive as spec starters? (#231)
 Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
     draft step and runner-specific parsing), later mutation-lite. Revisit after the first five runs.
-Q9. Which model is the v2 default? Must be named in config (R23). Also verify whether v1's
+Q9. Which model is the v3 default? Must be named in config (R23). Also verify whether v1's
     `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
 Q10. Lint checks structure, not quality: a thin idea can yield a thin spec that passes lint with trivial
     rules. Defenses are the human at approval (`normal`), red-first and PR review (`small`), and the
@@ -261,3 +335,29 @@ Q10. Lint checks structure, not quality: a thin idea can yield a thin spec that 
 Q11. Spend observability: v1 recorded cost per attempt after the fact. The M4 spike must show per-turn
     spend is available in a headless session; otherwise R13 falls back to explicit, recorded time-only
     enforcement, or the ceiling design changes.
+Q12. Review-budget numbers are provisional: small 100, normal 400, hard cap 1000 reviewable lines.
+     Basis: Google's review guide (100 usually reasonable, 1000 usually too large; reviewers may reject
+     a change for size alone), the Cisco/SmartBear study (defect finding drops past 200-400 lines),
+     and Faros data (agent PRs run ~51% larger by default; zero-review merges up 31%). No published
+     factory hard-gates diff size; Stripe and Spotify cap the loop instead (CI rounds, turns, retries).
+     Calibrate from the review-minutes ledger (minutes per hundred reviewable lines) and from M2's
+     backtest over v1 deliveries. Known pressure: the switchover spec deletes v1; R32 counts a wholly
+     deleted file as one line, which may be enough.
+Q13. Mechanical-transformation exemption: a spec could declare a codemod script, and the gate re-runs
+     it on the snapshot and exempts the diff from the cap if the output is byte-identical (Spotify's
+     deterministic maintenance PRs are the precedent). Not in the first cut; revisit when a real
+     over-budget case is mechanical.
+Q14. AI reviewer: deferred (Non-goals). Osmani argues for one as a sensor, never a verdict, and finds
+     different tools flag different lines (93% of flagged locations were caught by exactly one of four
+     tools); against that, vendor-independent data shows no quality gain and DocSpring reports noisy
+     niche findings. If added after review-minutes data exists: different model family from the
+     builder, non-blocking, findings anchor-checked against the diff, capped at the top three.
+Q15. Loop length: Horthy's rule of thumb is that an agent holds the thread for 3-10 steps and degrades
+     past ~20, which sits against "one session". Watch it through turns-per-run and R36 stops; slicing
+     by the review budget bounds the work per run.
+Q16. Learning from outcomes: the decision log (R38) records intent; nothing is auto-promoted into
+     playbooks or prompts (Q7). AMS found only 22% of "winning" harness edits survived re-evaluation;
+     a lesson needs a re-run or counterfactual before it is promoted.
+Q17. Declared risk: size is computed from Scope, but blast radius (Osmani's three questions: how
+     fast would we know we are wrong, how cleanly can we undo it, what proves we are right) is not a
+     spec field. Consider an optional `Undo:` line once there is a real case.

@@ -81,7 +81,7 @@ function globToRegExp(glob) {
 
 /**
  * True when `input` lies inside one of `globs`. A trailing-slash directory is covered when
- * a glob contains it (`v2/test/` is inside `v2/test/**`). Invalid paths are never covered.
+ * a glob contains it (`v3/test/` is inside `v3/test/**`). Invalid paths are never covered.
  */
 export function coveredBy(input, globs) {
   const n = normalisePath(input);
