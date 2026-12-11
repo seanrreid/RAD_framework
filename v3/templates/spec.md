@@ -6,6 +6,8 @@ Scope: path/to/file-a.js, path/to/file-b.js
 Deletes: none
 Frozen: path/to/tests/**
 Budget: default
+Review budget: default
+Edits-tests: none
 Assumptions: none
 Credentials: none
 

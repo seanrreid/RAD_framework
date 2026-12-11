@@ -341,7 +341,14 @@ Q12. Review-budget numbers are provisional: small 100, normal 400, hard cap 1000
      and Faros data (agent PRs run ~51% larger by default; zero-review merges up 31%). No published
      factory hard-gates diff size; Stripe and Spotify cap the loop instead (CI rounds, turns, retries).
      Calibrate from the review-minutes ledger (minutes per hundred reviewable lines) and from M2's
-     backtest over v1 deliveries. Known pressure: the switchover spec deletes v1; R32 counts a wholly
+     backtest over v1 deliveries.
+     BACKTEST (M2, `rad-gate budget main~50..main`, 2026-12-11; v1 squash commits, 32 of 50 are
+     `Deliver:`): all 50 commits: median 369 reviewable lines, p90 936, max 1341; 24 over 400, 3 over
+     1000. Excluding v1's own `.agents/` artifacts (plans, state, logs), which v3 PRs will not carry:
+     median 212, p90 690, max 1055; 15 over 400, 2 over 1000; the 32 deliveries alone: median 373,
+     p90 704, max 1055, 15 over 400, 2 over 1000. So 400 is roughly v1's median delivery and 1000
+     would have passed all but two; a 400 default is a real tightening, not a rubber stamp, and the
+     hard cap of 1000 is not too tight to ever use. Not yet known: minutes per hundred lines. Known pressure: the switchover spec deletes v1; R32 counts a wholly
      deleted file as one line, which may be enough.
 Q13. Mechanical-transformation exemption: a spec could declare a codemod script, and the gate re-runs
      it on the snapshot and exempts the diff from the cap if the output is byte-identical (Spotify's
@@ -361,3 +368,8 @@ Q16. Learning from outcomes: the decision log (R38) records intent; nothing is a
 Q17. Declared risk: size is computed from Scope, but blast radius (Osmani's three questions: how
      fast would we know we are wrong, how cleanly can we undo it, what proves we are right) is not a
      spec field. Consider an optional `Undo:` line once there is a real case.
+Q18. `Edits-tests:` doubles as the declared-exception list for any file the weakening scan would flag
+     legitimately, not only tests. Found by running the M2 gate on its own delivery: the signal-pattern
+     file contains the strings it scans for. The exception is explicit, forces `normal` size and is part
+     of the approved fingerprint, which is the point; the name is misleading. Consider renaming the field
+     (`Weakens:`) at the switchover.

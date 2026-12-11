@@ -2,8 +2,9 @@
 // Every lint returns an array of failures {line, rule, message}; an empty array means clean.
 
 import {
-  isProtected, isManifest, isCiFile, isConfigFile, hasWildcard, coveredBy,
+  isProtected, isManifest, isCiFile, isConfigFile, hasWildcard, coveredBy, normalisePath,
 } from './paths.js';
+import { loadGateConfig } from './config.js';
 
 const REQUIRED_SECTIONS = ['Intent', 'Non-goals', 'Scope', 'Rules', 'Edge cases', 'Checks', 'Done', 'Assumptions'];
 const EDGE_CATEGORIES = ['empty', 'missing', 'zero', 'non-array'];
@@ -141,7 +142,7 @@ function splitList(value) {
 
 const isNone = (value) => NONE_RE.test(value.trim());
 
-function listField(parse, name) {
+export function listField(parse, name) {
   const value = fieldValue(parse, name);
   return isNone(value) ? [] : splitList(value);
 }
@@ -174,6 +175,7 @@ export function computeSize(parse) {
   if (counted.length > SMALL_MAX_FILES) reasons.push(`Scope lists ${counted.length} files (max ${SMALL_MAX_FILES}, Frozen files not counted)`);
   if (listField(parse, 'Deletes').length > 0) reasons.push('spec declares deletions');
   if (listField(parse, 'Credentials').length > 0) reasons.push('spec declares a credential exception');
+  if (listField(parse, 'Edits-tests').length > 0) reasons.push('spec declares Edits-tests entries (R35)');
   return { size: reasons.length === 0 ? 'small' : 'normal', reasons };
 }
 
@@ -248,9 +250,53 @@ export function lintFrozen(parse) {
   return failures;
 }
 
-/** All static lints (R3, R4, R5, R29), ordered by line. A parse failure returns just its failures. */
-export function lintStatic(parse) {
+// ---- Review budget and Edits-tests lint (M2 R2, R3) ----
+
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+
+function lintConfig(options) {
+  if (options.config) return { config: options.config };
+  try {
+    return { config: loadGateConfig() };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** PRD R33: `Review budget:` is `default` or a positive integer no larger than the size's limit. */
+export function lintReviewBudget(parse, options = {}) {
+  if (!parse || parse.ok === false || !parse.fields['Review budget']) return [];
+  const raw = fieldValue(parse, 'Review budget').trim();
+  const line = fieldLine(parse, 'Review budget');
+  if (raw.toLowerCase() === 'default') return [];
+  if (!POSITIVE_INT_RE.test(raw)) return [fail(line, 'R33', `Review budget "${raw}" must be "default" or a positive integer`)];
+  const { config, error } = lintConfig(options);
+  if (error) return [fail(line, 'R33', `Review budget cannot be checked: ${error}`)];
+  const size = computeSize(parse).size;
+  const limit = size === 'small' ? config.reviewBudget.small : config.reviewBudget.hardCap;
+  return Number(raw) > limit ? [fail(line, 'R33', `Review budget ${raw} exceeds the ${size} limit of ${limit}`)] : [];
+}
+
+/** PRD R35: every Edits-tests entry must be a normalisable repo-relative path. */
+export function lintEditsTests(parse) {
+  if (!parse || parse.ok === false) return [];
+  const line = fieldLine(parse, 'Edits-tests');
+  return listField(parse, 'Edits-tests').flatMap((entry) => {
+    const n = normalisePath(entry);
+    return n.ok ? [] : [fail(line, 'R35', `Edits-tests entry "${entry}" is invalid: ${n.error}`)];
+  });
+}
+
+/**
+ * All static lints (R3, R4, R5, R29, plus Review budget and Edits-tests), ordered by line.
+ * A parse failure returns just its failures. `options.config` overrides the gate config used
+ * to bound Review budget; by default v3/gate.config.json is loaded, and only when needed.
+ */
+export function lintStatic(parse, options = {}) {
   if (!parse || parse.ok === false) return lintStructure(parse);
-  const all = [...lintStructure(parse), ...lintCategories(parse), ...lintSize(parse), ...lintFrozen(parse)];
+  const all = [
+    ...lintStructure(parse), ...lintCategories(parse), ...lintSize(parse), ...lintFrozen(parse),
+    ...lintReviewBudget(parse, options), ...lintEditsTests(parse),
+  ];
   return all.map((f, i) => ({ f, i })).sort((a, b) => a.f.line - b.f.line || a.i - b.i).map(({ f }) => f);
 }

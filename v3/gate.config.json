@@ -1,0 +1,31 @@
+{
+  "reviewBudget": { "small": 100, "normal": 400, "hardCap": 1000 },
+  "generatedPaths": [
+    "**/package-lock.json",
+    "**/npm-shrinkwrap.json",
+    "**/yarn.lock",
+    "**/pnpm-lock.yaml",
+    "**/bun.lock",
+    "**/Cargo.lock",
+    "**/go.sum",
+    "**/poetry.lock",
+    "**/Gemfile.lock",
+    "**/composer.lock",
+    "**/*.min.js",
+    "**/dist/**",
+    "**/generated/**",
+    "**/vendor/**"
+  ],
+  "testPaths": [
+    "**/*.test.js",
+    "**/*.test.ts",
+    "**/*.spec.js",
+    "**/*.spec.ts",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/*_test.go",
+    "**/test/**",
+    "**/tests/**",
+    "**/__tests__/**"
+  ]
+}

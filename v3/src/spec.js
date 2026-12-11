@@ -3,7 +3,8 @@
 // Duplicate IDs are retained so the linter can flag them.
 
 const HEADER_FIELDS = [
-  'Intent', 'Non-goals', 'Scope', 'Deletes', 'Frozen', 'Budget', 'Size', 'Assumptions', 'Credentials',
+  'Intent', 'Non-goals', 'Scope', 'Deletes', 'Frozen', 'Budget', 'Review budget', 'Edits-tests', 'Size',
+  'Assumptions', 'Credentials',
 ];
 
 const HEADER_RE = new RegExp(`^(${HEADER_FIELDS.join('|')}):[ \\t]*(.*)$`);
