@@ -420,3 +420,6 @@ Q19. Trunk safety. With no PR, nothing runs between the gate and main except wha
      runs. Today CI triggers only on `pull_request`, so a push to main runs no checks. Needs: a push
      trigger (PR-base-dependent v1 jobs gated to PRs) and a decision on whether `land` runs the
      repo's CI lints locally before pushing. A bad landing is undone by `git revert`, the human's call.
+     DECIDED (M5b): `land` does not run the repo's CI lints. They are repository code, which landing must never
+     run (R14). CI runs on every push to main, and the human reverts a bad landing. The CI push trigger shipped
+     with M3.
