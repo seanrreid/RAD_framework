@@ -22,6 +22,7 @@ export const RUN_CONFIG = Object.freeze({
   timeOnly: false,
   runsRoot: '/tmp/rad-m4a-unused-runs-root',
   retries: 2,
+  queueCap: 2,
 });
 
 export const SESSION_ID = 'sess-test-1';

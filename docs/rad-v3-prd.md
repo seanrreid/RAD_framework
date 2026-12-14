@@ -306,7 +306,8 @@ M3. Approval, run snapshot + fingerprint, ported minimally from harness/events.j
 M4. Runner, in three specs. The spike is DONE (Q11). M4a: session launcher (adapter flags, scrubbed env,
     ceilings, stream parsing, run workspace, session-end event; R10, R13, R14, R23). M4b: runtime prompt,
     `rad meter`, `rad blocked`, decision log (R11, R12, R30, R38). M4c: gate loop (retries, gate-result
-    events, no-progress stop, queue cap, `rad-gate --run`; R19, R21, R36, R37).
+    events, no-progress stop; R19, R21, R36, R38's gate half) in M4c-1, and the review queue (cap, listing, discard;
+    R37) in M4c-2. A `rad-gate --run` was dropped: no rule needs it.
 M5. `/rad` command, draft step, delivery evidence with decision log, land command (R1, R2, R20, R22, R24-R26, R31, R38, R39). First
     cold run: v3 builds something not yet built, from a one-line idea, on a normal-size spec.
 Then: switchover spec (protected paths; normal size) deletes v1 and renames v3/.
