@@ -76,29 +76,35 @@ R28. WHEN a run starts THE system SHALL record a run snapshot in the run-start e
 Run
 R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh local branch (never pushed) with a
      tool allowlist of exactly: bash, file read, file edit/write (`rad meter` and `rad blocked` are bash commands).
-     No sub-agents, hooks, todo or plan tools, or web tools. The line: a tool that imposes a
+     No sub-agents, hooks, todo or plan tools, or web tools, and none of the user's, project's or
+     plugins' settings, hooks, MCP servers, skills or slash commands. The line: a tool that imposes a
      process is out; a tool that only does work is in.
 R11. THE runtime prompt SHALL describe the runtime only (tools, paths, meter), SHALL be at most 250
      words, and SHALL contain none of the banned workflow phrases (list kept in one file; heuristic).
      The prompt is a single version-controlled file; any edit to it is a `normal`-size spec.
-R12. WHEN `rad meter` is invoked THE system SHALL print elapsed time, spend, and remaining budget.
-R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL terminate the session
-     and stop with a report, keeping the branch; nothing is delivered. The ceiling is per run (retries
+R12. WHEN `rad meter` is invoked THE system SHALL print elapsed time, remaining wall-clock, and tokens
+     used so far. Dollars are known only after the session ends (Q11) and appear in the report.
+R13. IF elapsed time exceeds the run's ceiling THEN the system SHALL terminate the session; IF spend
+     exceeds it THEN the adapter's native budget flag SHALL end the session. Either way the system
+     stops with a report, keeping the branch; nothing is delivered. The ceiling is per run (retries
      share it). Defaults come from config by size: small $2 / 10 min, normal $10 / 90 min. A spec may
      lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
      and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
      Changing defaults or the hard cap means editing config, a protected path, hence a `normal` spec.
-     An absent `Budget:` means the size default. Wall-clock is enforced exactly; spend is read from the
-     adapter's per-turn usage report, so a ceiling may be overshot by at most one turn. IF the adapter
-     reports no per-turn spend THEN the run SHALL be refused unless config explicitly selects
-     time-only enforcement, which is recorded in the run-start event.
-R14. WHILE any step executes repository code (the model session, the executing lint stage of R6, and
-     every check run at the end gate) THE system SHALL run it with no credentials: scrubbed
-     environment (no real HOME, no ssh agent, no gh or git credential helpers, no token variables).
-     Git push happens only in the landing step (R39), which the human starts after the gate passes
-     and which never executes repository code (hooks disabled). A spec may declare a named credential exception
-     (e.g. a read-only registry token); doing so forces `normal` size and the exception is part of the
-     approved fingerprint. The network is open at baseline (known residual risk, see Q4).
+     An absent `Budget:` means the size default. Wall-clock is enforced exactly; the dollar ceiling may
+     be overshot by at most one turn (observed: a $0.05 cap spent $0.43 in one turn). IF the adapter has
+     no native budget flag THEN the run SHALL be refused unless config explicitly selects time-only
+     enforcement, which is recorded in the run-start event.
+R14. WHILE any step executes repository code in the executing lint stage (R6) or at the end gate THE
+     system SHALL run it with no credentials: scrubbed environment (no real HOME, no ssh agent, no gh or
+     git credential helpers, no token variables). THE model session SHALL run with the real HOME and
+     USER, which its login needs (Q4, Q11), and every other variable scrubbed: no GH_TOKEN or similar,
+     no SSH_AUTH_SOCK, git config reduced to nothing, gh pointed at an empty config directory. Git
+     push, `gh` and landing happen only in the landing step (R39), which the human starts after the gate
+     passes and which never executes repository code (hooks disabled). A spec may declare a named
+     credential exception (e.g. a read-only registry token); doing so forces `normal` size and the
+     exception is part of the approved fingerprint. The network is open at baseline (known residual
+     risk, see Q4).
 R30. THE session SHALL have a `rad blocked "<reason>"` command that ends the run at once: it records a
      blocked event with the reason, writes a report, keeps the branch, delivers nothing, and consumes no
      retry. It is the sanctioned exit for a spec the session finds wrong or infeasible.
@@ -234,7 +240,7 @@ E37. a check command names a path outside `Frozen:` -> lint fails               
 E38. model adds a helper file inside the Frozen tree -> allowed, reported as a tamper event (R18)
 E39. a category has no tagged edge case and no `N/A {category}` line -> lint fails naming it (R4)
 E40. the adapter overshoots the dollar ceiling within one turn -> tolerated; no further turn starts (R13)
-E41. the adapter reports no per-turn spend -> run refused, unless config selects time-only
+E41. the adapter has no native budget flag -> run refused, unless config selects time-only
      enforcement, which is recorded in the run-start event                                  (R13)
 E42. the session calls `rad blocked` -> run ends, blocked event with reason, report, branch kept, nothing delivered (R30)
 E43. `rad blocked` after a failed gate attempt -> no further retry is consumed or started   (R19, R30)
@@ -297,9 +303,10 @@ M2. End gate as a standalone command (R15-R18, R32-R35), runnable against any br
     deliveries. The review budget and weakening scan are pure functions of a diff: first to dogfood,
     and the quickest way to measure how many v1 deliveries would have been over budget (Q12).
 M3. Approval, run snapshot + fingerprint, ported minimally from harness/events.js (R7-R9, R21, R27, R28).
-M4. Runner: starts with a spike (is per-turn spend observable in a headless session? see Q11), then
-    prompt, meter, blocked exit, ceilings, retry loop, no-progress stop, queue cap; reuses M1's
-    scrubbed env (R10-R14, R19, R30, R36, R37).
+M4. Runner, in three specs. The spike is DONE (Q11). M4a: session launcher (adapter flags, scrubbed env,
+    ceilings, stream parsing, run workspace, session-end event; R10, R13, R14, R23). M4b: runtime prompt,
+    `rad meter`, `rad blocked`, decision log (R11, R12, R30, R38). M4c: gate loop (retries, gate-result
+    events, no-progress stop, queue cap, `rad-gate --run`; R19, R21, R36, R37).
 M5. `/rad` command, draft step, delivery evidence with decision log, land command (R1, R2, R20, R22, R24-R26, R31, R38, R39). First
     cold run: v3 builds something not yet built, from a one-line idea, on a normal-size spec.
 Then: switchover spec (protected paths; normal size) deletes v1 and renames v3/.
@@ -322,12 +329,18 @@ Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the huma
     `normal`; red-first and review at landing are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
     trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
-Q4. DECIDED (#244): the first cut of v3 runs the session credential-free (scrubbed env, throwaway HOME); the
+Q4. DECIDED (#244, amended 2026-12-14 after the M4 spike): the first cut of v3 runs the session with scrubbed
+    git, gh and ssh credentials but the REAL HOME, because the model login does not work without it (a
+    throwaway HOME gives 'Not logged in'; env -i without USER fails too, USER is required on macOS);
+    the
     harness owns push (the land command). The maintainer's deliveries need no mid-session credentials.
     DEFERRED hardening behind the same interface: an OS sandbox (container, or sandbox-exec, which
     Apple has deprecated) for filesystem reads and network policy. RESIDUAL RISK until then: the
     session shares the machine's filesystem and has open network, so it can read other local files and
-    send data out. Revisit before running on repos or machines holding secrets.
+    send data out. With the real HOME it can also read ~/.ssh, ~/.config/gh and other dotfiles; scrubbing
+    stops the tools using them automatically, not the model reading them. A dedicated inference-only token
+    (`claude setup-token`, CLAUDE_CODE_OAUTH_TOKEN) is the hardening path. Revisit before running on repos
+    or machines holding secrets.
 Q5. STARTER VALUES SET (2026-12-07), recalibrate after the first five real runs. Basis: v1 event
     history, 36 features with usage (deliver phase only): cost p50 $1.07 / p95 $2.91 / max $3.07;
     1-wave p75 $0.62 and 2.1 min; 2+ wave p95 72 min, max 97 min; features needing a retry cost a
@@ -339,15 +352,21 @@ Q6. Provider parity (Codex, others) at launch or later.
 Q7. Do playbooks survive as spec starters? (#231)
 Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
     draft step and runner-specific parsing), later mutation-lite. Revisit after the first five runs.
-Q9. Which model is the v3 default? Must be named in config (R23). Also verify whether v1's
-    `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
+Q9. Which model is the v3 default? Must be named in config (R23). ANSWERED by the M4 spike: `--allowedTools` is a permission list, not a tool set. `--tools` sets the
+    exact built-in tools and `--restricted` drops user, project and local settings; together they give
+    exactly the R10 tools (verified: init lists only Bash, Edit, Read, Write).
 Q10. Lint checks structure, not quality: a thin idea can yield a thin spec that passes lint with trivial
     rules. Defenses are the human at approval (`normal`), red-first and review at landing (`small`), and the
     Assumptions section. R24's "ambiguous" is a model judgement, so its checks assert structure only
     (question count <= 1, Assumptions present, no auto-continue). Measure via review-minutes and the Q3 A/B.
-Q11. Spend observability: v1 recorded cost per attempt after the fact. The M4 spike must show per-turn
-    spend is available in a headless session; otherwise R13 falls back to explicit, recorded time-only
-    enforcement, or the ceiling design changes.
+Q11. ANSWERED (M4 spike, claude 2.1.346, 2026-12-14): per-turn DOLLARS are not observable. stream-json assistant
+     messages carry token counts only; `total_cost_usd` and per-model `costUSD` appear in the final `result`
+     event. The CLI has a native `--max-budget-usd`, which ends the run with `subtype: error_max_budget_usd`
+     and a cost; it checks after a turn, so a turn can overshoot. The model is reported on `init` and on
+     every assistant message. Failures are `is_error: true`, and an auth failure arrives with
+     `subtype: success`, so the exit code and `is_error` both matter. stdin must be redirected (`</dev/null`).
+     A minimal restricted session costs about $0.001-0.015. An unrestricted session loaded the maintainer's
+     hooks, MCP servers and CLAUDE.md: 106k tokens, $0.43 in the first turn. Hence R10, R12, R13.
 Q12. Review-budget numbers are provisional: small 100, normal 400, hard cap 1000 reviewable lines.
      Basis: Google's review guide (100 usually reasonable, 1000 usually too large; reviewers may reject
      a change for size alone), the Cisco/SmartBear study (defect finding drops past 200-400 lines),
