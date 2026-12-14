@@ -61,15 +61,15 @@ R29. THE spec SHALL declare a `Frozen:` list (paths or globs) covering every fil
      SHALL fail. Implementation code that the tests import is not frozen.
 Approval
 R7.  WHEN size is `normal` THE system SHALL NOT start a run until an approval event exists whose
-     fingerprint equals the hash of Scope, Budget, Review budget, Edits-tests, Rules, Edge cases,
-     Checks, Frozen and the contents of the Frozen files.
+     fingerprint equals the hash of Scope, Deletes, Credentials, Budget, Review budget, Edits-tests,
+     Rules, Edge cases, Checks, Frozen and the contents of the Frozen files.
 R8.  WHEN size is `small` THE system SHALL start the run without an approval event.
 R9.  IF the spec or any Frozen file changes after approval THEN the approval SHALL be invalid.
 R27. THE system SHALL NOT start a run, of any size, unless the spec passes both lint stages
      (R3-R6, R29).
 R28. WHEN a run starts THE system SHALL record a run snapshot in the run-start event, for both sizes:
-     the commit holding the spec and the Frozen files, and the fingerprint of Scope, Budget, Review
-     budget, Edits-tests, Rules, Edge cases, Checks, Frozen and the Frozen files' contents. For
+     the commit holding the spec and the Frozen files, and the fingerprint of Scope, Deletes, Credentials,
+     Budget, Review budget, Edits-tests, Rules, Edge cases, Checks, Frozen and the Frozen files' contents. For
      `normal`, the snapshot fingerprint
      SHALL equal the approved fingerprint (R7). The snapshot, not the approval, is the baseline for
      R15, R17 and R18.
