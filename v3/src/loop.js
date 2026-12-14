@@ -1,6 +1,8 @@
 // `rad-run run` (M4c-1 R4-R15; PRD R19, R20, R21, R23, R36, R38): launch, judge, retry in the same session, and end
 // every run with exactly one `run-end` event. Nothing here pushes, merges or touches the source repository.
 
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { git } from './git.js';
 import { parseSpec } from './spec.js';
 import { runGate } from './gate.js';
@@ -8,6 +10,7 @@ import { appendEvent } from './events.js';
 import { prepareRun, invokeSession, writeReport } from './launch.js';
 import { buildRetryMessage } from './retry-message.js';
 import { decisionLogPath, decisionLogProblem } from './decision-log.js';
+import { buildEvidence } from './evidence.js';
 
 const COMMIT_IDENTITY = ['-c', 'user.name=rad', '-c', 'user.email=rad@localhost', '-c', 'commit.gpgsign=false'];
 const USD_DECIMALS = 6;
@@ -34,9 +37,19 @@ function judge(ctx, head, gateConfig) {
 
 const signatureOf = (failures) => failures.map((f) => `${f.reason}:${f.id ?? f.signal ?? f.path ?? ''}`).sort().join('|');
 
-function checkCommands(ctx) {
-  const parse = parseSpec(git(ctx.work, ['show', `${ctx.run.snapshot}:${ctx.run.spec}`]));
-  return Object.fromEntries(parse.checks.map((c) => [c.id, c.command]));
+const specAtSnapshot = (ctx) => parseSpec(git(ctx.work, ['show', `${ctx.run.snapshot}:${ctx.run.spec}`]));
+
+const checkCommands = (ctx) => Object.fromEntries(specAtSnapshot(ctx).checks.map((c) => [c.id, c.command]));
+
+/** Write evidence.md for a delivered run (M5a R10) and return its path. */
+function writeEvidence(ctx, { gate, attempts, summary }) {
+  const text = buildEvidence({
+    runId: ctx.run.runId, spec: specAtSnapshot(ctx), decisionLog: readFileSync(decisionLogPath(ctx.dir), 'utf8'), gate, attempts,
+    spend: { costUsd: summary.costUsd, tokens: ctx.totals.tokens, durationMs: Date.now() - ctx.startedAt },
+  });
+  const path = join(ctx.dir, 'evidence.md');
+  writeFileSync(path, text);
+  return path;
 }
 
 function gateEvent(ctx, attempt, gate, head, model) {
@@ -76,7 +89,7 @@ async function attemptsLoop(ctx, { gateConfig, env }) {
     const session = await invokeSession(ctx, { attempt, prompt, resumeId, usd, ceilingMs, env });
     last = session.event;
     if (last.outcome !== 'completed') {
-      attempts.push({ attempt, outcome: last.outcome, pass: false, reviewableLines: null, failures: [] });
+      attempts.push({ attempt, outcome: last.outcome, pass: false, reviewableLines: null, failures: [], model: last.model ?? null });
       return { last, attempts, lastCommit, result: last.outcome, reason: last.reason ?? last.message };
     }
     const { head, committed } = commitWorkspace(ctx.work, attempt);
@@ -85,8 +98,12 @@ async function attemptsLoop(ctx, { gateConfig, env }) {
     appendEvent(ctx.repo, ctx.run.spec, gateEvent(ctx, attempt, gate, head, last.model));
     attempts.push({
       attempt, outcome: 'completed', pass: gate.pass, reviewableLines: gate.reviewableLines, failures: gate.failures.map((f) => f.reason),
+      model: last.model ?? null,
     });
-    if (gate.pass) return { last, attempts, lastCommit, result: 'delivered', reason: null };
+    if (gate.pass) {
+      const evidence = writeEvidence(ctx, { gate, attempts, summary: session.summary });
+      return { last, attempts, lastCommit, result: 'delivered', reason: null, evidence };
+    }
     const tree = git(ctx.work, ['rev-parse', `${head}^{tree}`]).trim();
     const stop = stopAfterFailure({ ctx, attempt, gate, tree, previous, sessionId: last.sessionId, costUsd: session.summary.costUsd });
     if (stop) return { last, attempts, lastCommit, ...stop };
@@ -118,6 +135,8 @@ export async function runLoop(opts) {
   const event = appendEvent(ctx.repo, ctx.run.spec, {
     type: 'run-end', runId: ctx.run.runId, result: outcome.result, reason: outcome.reason, attempts: outcome.attempts.length, head: outcome.lastCommit,
   });
-  writeReport(ctx, outcome.last, { result: outcome.result, attempts: outcome.attempts });
+  writeReport(ctx, outcome.last, {
+    result: outcome.result, attempts: outcome.attempts, ...(outcome.evidence ? { evidence: outcome.evidence } : {}),
+  });
   return { ok: true, event };
 }
