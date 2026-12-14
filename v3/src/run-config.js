@@ -1,0 +1,77 @@
+// Runner configuration (M4a R1). Fail closed: any problem is an Error naming the key, never a default.
+// Lives in v3/ until the switchover moves it into protected config.
+
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DEFAULT_RUN_CONFIG_PATH = fileURLToPath(new URL('../run.config.json', import.meta.url));
+
+const CEILING_KEYS = ['small', 'normal', 'hardCap'];
+
+function configError(message) {
+  throw new Error(`run config: ${message}`);
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function readJson(path) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (e) {
+    return configError(`cannot read ${path}: ${e.message}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return configError(`${path} is not valid JSON: ${e.message}`);
+  }
+}
+
+function checkClaudePath(value) {
+  if (typeof value !== 'string' || !isAbsolute(value)) return configError('claudePath must be an absolute path');
+  try {
+    accessSync(value, constants.X_OK);
+    if (!statSync(value).isFile()) throw new Error('not a file');
+  } catch {
+    configError(`claudePath ${value} is not an executable file`);
+  }
+}
+
+const GIT_DIR = '.git';
+
+/** Expand a leading `~/`, require an absolute path, and refuse any `.git` segment (the session cannot edit there). */
+function resolveRunsRoot(value) {
+  if (typeof value !== 'string' || value === '') return configError('runsRoot must be a non-empty path');
+  const path = value.startsWith('~/') ? join(homedir(), value.slice(2)) : value;
+  if (!isAbsolute(path)) return configError('runsRoot must be an absolute path (or start with ~/)');
+  if (path.split(sep).includes(GIT_DIR)) return configError('runsRoot must not be inside a .git directory: the session cannot edit files there');
+  return path;
+}
+
+function checkCeilings(ceilings) {
+  if (!isObject(ceilings)) configError('ceilings must be an object');
+  for (const size of CEILING_KEYS) {
+    const c = ceilings[size];
+    if (!isObject(c)) configError(`ceilings.${size} must be an object with usd and minutes`);
+    if (typeof c.usd !== 'number' || !Number.isFinite(c.usd) || c.usd <= 0) configError(`ceilings.${size}.usd must be a positive number`);
+    if (!Number.isInteger(c.minutes) || c.minutes <= 0) configError(`ceilings.${size}.minutes must be a positive integer`);
+  }
+}
+
+/**
+ * Load and validate the runner config. Throws an Error naming the problem.
+ * @param {string} [path]
+ * @returns {{claudePath:string, model:string, ceilings:object, timeOnly:boolean, runsRoot:string}}
+ */
+export function loadRunConfig(path = DEFAULT_RUN_CONFIG_PATH) {
+  const config = readJson(path);
+  if (!isObject(config)) configError('top level must be an object');
+  checkClaudePath(config.claudePath);
+  if (typeof config.model !== 'string' || config.model.trim() === '') configError('model must be a non-empty string');
+  checkCeilings(config.ceilings);
+  if (typeof config.timeOnly !== 'boolean') configError('timeOnly must be true or false');
+  return { ...config, runsRoot: resolveRunsRoot(config.runsRoot) };
+}

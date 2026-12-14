@@ -2,4 +2,4 @@
 import { main } from '../src/run-cli.js';
 
 // exitCode, not process.exit(): a large JSON result on a pipe must be flushed before the process ends.
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));

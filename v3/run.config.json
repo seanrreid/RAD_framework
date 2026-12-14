@@ -1,0 +1,11 @@
+{
+  "claudePath": "/opt/homebrew/bin/claude",
+  "model": "claude-sonnet-5-5",
+  "ceilings": {
+    "small": { "usd": 2, "minutes": 10 },
+    "normal": { "usd": 10, "minutes": 90 },
+    "hardCap": { "usd": 30, "minutes": 180 }
+  },
+  "timeOnly": false,
+  "runsRoot": "~/.rad-v3/runs"
+}

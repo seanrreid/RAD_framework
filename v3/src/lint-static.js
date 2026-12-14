@@ -5,6 +5,8 @@ import {
   isProtected, isManifest, isCiFile, isConfigFile, hasWildcard, coveredBy, normalisePath,
 } from './paths.js';
 import { loadGateConfig } from './config.js';
+import { loadRunConfig } from './run-config.js';
+import { parseBudget } from './budget-field.js';
 
 const REQUIRED_SECTIONS = ['Intent', 'Non-goals', 'Scope', 'Rules', 'Edge cases', 'Checks', 'Done', 'Assumptions'];
 const EDGE_CATEGORIES = ['empty', 'missing', 'zero', 'non-array'];
@@ -277,6 +279,32 @@ export function lintReviewBudget(parse, options = {}) {
   return Number(raw) > limit ? [fail(line, 'R33', `Review budget ${raw} exceeds the ${size} limit of ${limit}`)] : [];
 }
 
+function lintRunConfig(options) {
+  if (options.runConfig) return { runConfig: options.runConfig };
+  try {
+    return { runConfig: loadRunConfig() };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** PRD R13 (M4a R2): `Budget:` is `default` or $/minutes parts, within the size's limit. */
+export function lintBudget(parse, options = {}) {
+  if (!parse || parse.ok === false || !parse.fields.Budget) return [];
+  const line = fieldLine(parse, 'Budget');
+  const budget = parseBudget(fieldValue(parse, 'Budget'));
+  if (!budget.ok) return [fail(line, 'R13', budget.error)];
+  if (budget.usd === undefined && budget.minutes === undefined) return [];
+  const { runConfig, error } = lintRunConfig(options);
+  if (error) return [fail(line, 'R13', `Budget cannot be checked: ${error}`)];
+  const size = computeSize(parse).size;
+  const limit = runConfig.ceilings[size === 'small' ? 'small' : 'hardCap'];
+  const over = [];
+  if (budget.usd > limit.usd) over.push(`$${budget.usd} exceeds the ${size} limit of $${limit.usd}`);
+  if (budget.minutes > limit.minutes) over.push(`${budget.minutes} min exceeds the ${size} limit of ${limit.minutes} min`);
+  return over.map((message) => fail(line, 'R13', `Budget ${message}`));
+}
+
 /** PRD R35: every Edits-tests entry must be a normalisable repo-relative path. */
 export function lintEditsTests(parse) {
   if (!parse || parse.ok === false) return [];
@@ -296,7 +324,7 @@ export function lintStatic(parse, options = {}) {
   if (!parse || parse.ok === false) return lintStructure(parse);
   const all = [
     ...lintStructure(parse), ...lintCategories(parse), ...lintSize(parse), ...lintFrozen(parse),
-    ...lintReviewBudget(parse, options), ...lintEditsTests(parse),
+    ...lintReviewBudget(parse, options), ...lintBudget(parse, options), ...lintEditsTests(parse),
   ];
   return all.map((f, i) => ({ f, i })).sort((a, b) => a.f.line - b.f.line || a.i - b.i).map(({ f }) => f);
 }
