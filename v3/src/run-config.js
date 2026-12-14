@@ -90,3 +90,10 @@ export function loadQueueCap(path = DEFAULT_RUN_CONFIG_PATH) {
   if (!isObject(config)) configError('top level must be an object');
   return checkQueueCap(config.queueCap);
 }
+
+/** Only the runs root, so `land` does not need Claude installed. */
+export function loadRunsRoot(path = DEFAULT_RUN_CONFIG_PATH) {
+  const config = readJson(path);
+  if (!isObject(config)) configError('top level must be an object');
+  return resolveRunsRoot(config.runsRoot);
+}

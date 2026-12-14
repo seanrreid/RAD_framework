@@ -7,6 +7,7 @@ import { launch } from './launch.js';
 import { runLoop } from './loop.js';
 import { loadQueueCap } from './run-config.js';
 import { openRuns, discardRun } from './queue.js';
+import { landRun } from './land.js';
 
 export const EXIT_OK = 0;
 export const EXIT_REFUSED = 1;
@@ -19,9 +20,10 @@ const USAGE = [
   '       rad-run run --spec <path> --prompt-file <file> [--run <id>] [--config <file>] [--gate-config <file>]',
   '       rad-run queue [--config <file>]',
   '       rad-run discard --spec <path> --run <id> [--reason <text>]',
+  '       rad-run land --spec <path> --run <id> [--config <file>]',
 ].join('\n');
 const showQueue = ({ repo, config }) => ({ ok: true, event: { cap: loadQueueCap(config), open: openRuns(repo) } });
-const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun };
+const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun, land: landRun };
 const FLAGS = {
   approve: { '--spec': 'spec', '--ref': 'ref' },
   start: { '--spec': 'spec', '--ref': 'ref', '--config': 'config' },
@@ -29,6 +31,7 @@ const FLAGS = {
   run: { '--spec': 'spec', '--prompt-file': 'promptFile', '--run': 'run', '--config': 'config', '--gate-config': 'gateConfig' },
   queue: { '--config': 'config' },
   discard: { '--spec': 'spec', '--run': 'run', '--reason': 'reason' },
+  land: { '--spec': 'spec', '--run': 'run', '--config': 'config' },
 };
 
 /** Parse argv into { command, opts } or { error }. Unknown flags and missing values are errors. */
@@ -44,7 +47,7 @@ export function parseArgs(argv) {
     opts[key] = value;
   }
   if (command !== 'queue' && (typeof opts.spec !== 'string' || opts.spec.trim() === '')) return { error: '--spec is required' };
-  if (command === 'discard' && !opts.run) return { error: '--run is required' };
+  if ((command === 'discard' || command === 'land') && !opts.run) return { error: '--run is required' };
   if ((command === 'launch' || command === 'run') && !opts.promptFile) return { error: '--prompt-file is required' };
   return { command, opts };
 }
