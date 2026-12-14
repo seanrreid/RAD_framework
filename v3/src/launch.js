@@ -3,17 +3,24 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { git } from './git.js';
 import { parseSpec } from './spec.js';
 import { appendEvent, readEvents } from './events.js';
 import { loadRunConfig, DEFAULT_RUN_CONFIG_PATH } from './run-config.js';
 import { resolveCeilings } from './ceilings.js';
-import { buildSessionArgs, sessionEnv, summarizeStream, classify } from './session.js';
+import { buildSessionArgs, sessionEnv, summarizeStream, createStreamTracker, classify } from './session.js';
+import { loadRuntimePrompt, loadBannedPhrases, checkRuntimePrompt, renderRuntimePrompt, composePrompt } from './prompt.js';
+import { decisionLogPath, decisionLogBytes } from './decision-log.js';
 
 const ADAPTER = 'claude';
 const KILL_GRACE_MS = 1500;
+const BLOCKED_POLL_MS = 200;
+const METER_FILE = 'meter.json';
+const BLOCKED_FILE = 'blocked.json';
+const RAD_BIN = fileURLToPath(new URL('../bin/rad', import.meta.url));
 
 const SLUG_HASH_LENGTH = 12;
 
@@ -65,30 +72,66 @@ function killGroup(pid, signal) {
   }
 }
 
-/** Run the session to its end or to the wall-clock ceiling. Resolves with what was observed. */
-function watch({ command, args, cwd, env, ceilingMs }) {
+/** Write a JSON file in one step, so a reader never sees half of it. */
+function writeJsonAtomic(path, value) {
+  writeFileSync(`${path}.tmp`, JSON.stringify(value));
+  renameSync(`${path}.tmp`, path);
+}
+
+/** The reason in blocked.json, or null when the session has not asked to stop. */
+function readBlocked(file) {
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).reason || 'no reason given';
+  } catch {
+    return 'blocked (the reason could not be read)';
+  }
+}
+
+/**
+ * Run the session to its end, to the wall-clock ceiling, or to a blocked exit, reading its output line by
+ * line as it arrives through `onLine`. Resolves with what was observed.
+ */
+function watch({ command, args, cwd, env, ceilingMs, blockedFile, onLine }) {
   return new Promise((resolveWatch) => {
     const started = Date.now();
     const out = [];
     const err = [];
+    let carry = '';
     let timedOut = false;
+    let blocked = null;
     let done = false;
     const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    let killTimer;
+    const stop = () => {
+      killGroup(child.pid, 'SIGTERM');
+      killTimer ??= setTimeout(() => finish(null), KILL_GRACE_MS);
+    };
     const finish = (exitCode, message) => {
       if (done) return;
       done = true;
       clearTimeout(ceilingTimer);
       clearTimeout(killTimer);
+      clearInterval(blockedPoll);
       killGroup(child.pid, 'SIGKILL');
-      resolveWatch({ stdout: out.join(''), stderr: err.join(''), exitCode, timedOut, durationMs: Date.now() - started, message });
+      if (carry !== '') onLine(carry);
+      resolveWatch({ stdout: out.join(''), stderr: err.join(''), exitCode, timedOut, blocked, durationMs: Date.now() - started, message });
     };
-    let killTimer;
     const ceilingTimer = setTimeout(() => {
       timedOut = true;
-      killGroup(child.pid, 'SIGTERM');
-      killTimer = setTimeout(() => finish(null), KILL_GRACE_MS);
+      stop();
     }, ceilingMs);
-    child.stdout.on('data', (d) => out.push(d.toString()));
+    const blockedPoll = setInterval(() => {
+      blocked ??= readBlocked(blockedFile);
+      if (blocked !== null) stop();
+    }, BLOCKED_POLL_MS);
+    child.stdout.on('data', (d) => {
+      const text = d.toString();
+      out.push(text);
+      const lines = (carry + text).split('\n');
+      carry = lines.pop();
+      lines.forEach(onLine);
+    });
     child.stderr.on('data', (d) => err.push(d.toString()));
     child.on('error', (e) => finish(null, `could not start the session: ${e.message}`));
     child.on('close', (code) => finish(code));
@@ -100,6 +143,7 @@ function endEvent(runId, watched, summary, verdict) {
     type: 'session-end', runId, outcome: verdict.outcome, model: summary.model, turns: summary.turns,
     tokens: summary.tokens, costUsd: summary.costUsd, durationMs: watched.durationMs, exitCode: watched.exitCode,
     subtype: summary.subtype, message: watched.message ?? verdict.message,
+    ...(watched.blocked ? { reason: watched.blocked } : {}),
   };
 }
 
@@ -121,21 +165,61 @@ export async function launch({ repo, spec, promptFile, run: runId, config: confi
   }
   const ceilings = ceilingsFor(repo, run, config);
   const dir = runDir(repo, run.runId, config.runsRoot);
-  const work = createWorkspace(repo, dir, run);
+  const work = join(dir, 'work');
+  const sessionPrompt = buildSessionPrompt({ dir, work, spec: run.spec, task: prompt });
+  createWorkspace(repo, dir, run);
   const ghConfigDir = join(dir, 'gh-empty');
   mkdirSync(ghConfigDir, { recursive: true });
+  const ceilingMs = ceilingMsOverride ?? ceilings.minutes * 60_000;
+  const meterFile = join(dir, METER_FILE);
+  const blockedFile = join(dir, BLOCKED_FILE);
+  rmSync(blockedFile, { force: true });
+  const tracker = createStreamTracker();
+  const startedAt = Date.now();
+  const writeMeter = () => {
+    const { turns, tokens } = tracker.summary();
+    writeJsonAtomic(meterFile, { startedAt, ceilingMs, turns, tokens });
+  };
+  writeMeter();
   appendEvent(repo, run.spec, {
     type: 'session-start', runId: run.runId, adapter: ADAPTER, model: config.model, ceilings,
     enforcement: config.timeOnly ? 'time-only' : 'native',
   });
   const watched = await watch({
-    command: config.claudePath, cwd: work, env: sessionEnv(env, ghConfigDir),
-    args: buildSessionArgs({ model: config.model, prompt, usd: ceilings.usd, timeOnly: config.timeOnly }),
-    ceilingMs: ceilingMsOverride ?? ceilings.minutes * 60_000,
+    command: config.claudePath, cwd: work, env: sessionEnv(env, ghConfigDir, { RAD_RUN_DIR: dir }),
+    args: buildSessionArgs({ model: config.model, prompt: sessionPrompt, usd: ceilings.usd, timeOnly: config.timeOnly }),
+    ceilingMs, blockedFile,
+    onLine: (line) => {
+      const before = tracker.summary().turns;
+      tracker.push(line);
+      if (tracker.summary().turns !== before) writeMeter();
+    },
   });
   writeFileSync(join(dir, 'stream.jsonl'), watched.stdout);
   writeFileSync(join(dir, 'stderr.txt'), watched.stderr);
   const summary = summarizeStream(watched.stdout.split('\n'));
-  const verdict = classify({ summary, exitCode: watched.exitCode, timedOut: watched.timedOut, model: config.model });
-  return { ok: true, event: appendEvent(repo, run.spec, endEvent(run.runId, watched, summary, verdict)) };
+  const verdict = classify({ summary, exitCode: watched.exitCode, timedOut: watched.timedOut, model: config.model, blocked: watched.blocked });
+  if (watched.blocked) appendEvent(repo, run.spec, { type: 'blocked', runId: run.runId, reason: watched.blocked });
+  const event = appendEvent(repo, run.spec, endEvent(run.runId, watched, summary, verdict));
+  writeReport({ dir, work, runId: run.runId, event });
+  return { ok: true, event };
+}
+
+/** The runtime prompt, rendered and checked (fail closed), then the task text. */
+function buildSessionPrompt({ dir, work, spec, task }) {
+  const template = loadRuntimePrompt();
+  const problems = checkRuntimePrompt(template, loadBannedPhrases());
+  if (problems.length > 0) throw new Error(`runtime prompt: ${problems.map((p) => p.kind).join(', ')}`);
+  const runtime = renderRuntimePrompt(template, { spec: join(work, spec), decisionLog: decisionLogPath(dir), rad: RAD_BIN });
+  return composePrompt(runtime, task);
+}
+
+/** report.json (M4b R8): what a human or the next step needs to find after any session. */
+function writeReport({ dir, work, runId, event }) {
+  const log = decisionLogPath(dir);
+  writeFileSync(join(dir, 'report.json'), JSON.stringify({
+    runId, outcome: event.outcome, message: event.message, reason: event.reason ?? null, costUsd: event.costUsd,
+    tokens: event.tokens, durationMs: event.durationMs, branch: `rad/${runId}`, workspace: work,
+    decisionLog: { path: log, bytes: decisionLogBytes(log) },
+  }, null, 2));
 }

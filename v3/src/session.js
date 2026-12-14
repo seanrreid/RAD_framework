@@ -14,12 +14,16 @@ export function buildSessionArgs({ model, prompt, usd, timeOnly }) {
   ];
 }
 
-/** The session's whole environment: allow-listed variables plus fixed neutralisers for git, ssh and gh. */
-export function sessionEnv(source, ghConfigDir) {
+/**
+ * The session's whole environment: allow-listed variables plus fixed neutralisers for git, ssh and gh,
+ * plus whatever the launcher adds in `extra` (M4b adds RAD_RUN_DIR).
+ */
+export function sessionEnv(source, ghConfigDir, extra = {}) {
   const env = {};
   for (const key of ENV_ALLOW_LIST) if (typeof source?.[key] === 'string') env[key] = source[key];
   return {
     ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_SSH_COMMAND: 'false', GH_CONFIG_DIR: ghConfigDir,
+    ...extra,
   };
 }
 
@@ -41,34 +45,44 @@ function parseLine(line) {
   }
 }
 
-/** Read stream-json lines into a summary. Lines that are not JSON objects are skipped. */
-export function summarizeStream(lines) {
+/** Read stream-json lines one at a time; `summary()` is current after every `push`. Non-objects are skipped. */
+export function createStreamTracker() {
   const s = {
     model: null, turns: 0, tokens: { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 },
     costUsd: null, subtype: null, isError: false, resultText: '', hasResult: false,
   };
-  for (const line of lines) {
-    const e = parseLine(line);
-    if (!e) continue;
-    if (e.type === 'system' && e.subtype === 'init' && s.model === null) s.model = typeof e.model === 'string' ? e.model : null;
-    else if (e.type === 'assistant') {
-      s.turns += 1;
-      addUsage(s.tokens, e.message?.usage);
-    } else if (e.type === 'result') {
-      s.hasResult = true;
-      s.costUsd = typeof e.total_cost_usd === 'number' ? e.total_cost_usd : null;
-      s.subtype = typeof e.subtype === 'string' ? e.subtype : null;
-      s.isError = e.is_error === true;
-      s.resultText = typeof e.result === 'string' ? e.result : '';
-    }
-  }
-  return s;
+  return {
+    push(line) {
+      const e = parseLine(line);
+      if (!e) return;
+      if (e.type === 'system' && e.subtype === 'init' && s.model === null) s.model = typeof e.model === 'string' ? e.model : null;
+      else if (e.type === 'assistant') {
+        s.turns += 1;
+        addUsage(s.tokens, e.message?.usage);
+      } else if (e.type === 'result') {
+        s.hasResult = true;
+        s.costUsd = typeof e.total_cost_usd === 'number' ? e.total_cost_usd : null;
+        s.subtype = typeof e.subtype === 'string' ? e.subtype : null;
+        s.isError = e.is_error === true;
+        s.resultText = typeof e.result === 'string' ? e.result : '';
+      }
+    },
+    summary: () => ({ ...s, tokens: { ...s.tokens } }),
+  };
+}
+
+/** Read a whole stream into a summary. */
+export function summarizeStream(lines) {
+  const tracker = createStreamTracker();
+  for (const line of lines) tracker.push(line);
+  return tracker.summary();
 }
 
 const verdict = (outcome, message) => ({ outcome, message });
 
 /** Exactly one outcome per session (M4a R10). `completed` means the session ended, not that the work is good. */
-export function classify({ summary, exitCode, timedOut, model }) {
+export function classify({ summary, exitCode, timedOut, model, blocked = null }) {
+  if (blocked) return verdict('blocked', `blocked by the session: ${blocked}`);
   if (timedOut) return verdict('timeout', 'wall-clock ceiling reached; the session was killed');
   if (!summary.hasResult) return verdict('no-result', `the session ended without a result (exit ${exitCode})`);
   if (summary.subtype === 'error_max_budget_usd') return verdict('over-budget', 'the dollar ceiling was reached');
