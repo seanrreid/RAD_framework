@@ -7,5 +7,6 @@
     "hardCap": { "usd": 30, "minutes": 180 }
   },
   "timeOnly": false,
+  "retries": 2,
   "runsRoot": "~/.rad-v3/runs"
 }

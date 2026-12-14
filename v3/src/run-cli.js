@@ -4,6 +4,7 @@
 
 import { approve, start } from './run.js';
 import { launch } from './launch.js';
+import { runLoop } from './loop.js';
 
 export const EXIT_OK = 0;
 export const EXIT_REFUSED = 1;
@@ -12,12 +13,14 @@ export const EXIT_ERROR = 2;
 const USAGE = [
   'usage: rad-run <approve|start> --spec <path> [--ref <ref>]',
   '       rad-run launch --spec <path> --prompt-file <file> [--run <id>] [--config <file>]',
+  '       rad-run run --spec <path> --prompt-file <file> [--run <id>] [--config <file>] [--gate-config <file>]',
 ].join('\n');
-const COMMANDS = { approve, start, launch };
+const COMMANDS = { approve, start, launch, run: runLoop };
 const FLAGS = {
   approve: { '--spec': 'spec', '--ref': 'ref' },
   start: { '--spec': 'spec', '--ref': 'ref' },
   launch: { '--spec': 'spec', '--prompt-file': 'promptFile', '--run': 'run', '--config': 'config' },
+  run: { '--spec': 'spec', '--prompt-file': 'promptFile', '--run': 'run', '--config': 'config', '--gate-config': 'gateConfig' },
 };
 
 /** Parse argv into { command, opts } or { error }. Unknown flags and missing values are errors. */
@@ -33,14 +36,16 @@ export function parseArgs(argv) {
     opts[key] = value;
   }
   if (typeof opts.spec !== 'string' || opts.spec.trim() === '') return { error: '--spec is required' };
-  if (command === 'launch' && !opts.promptFile) return { error: '--prompt-file is required' };
+  if ((command === 'launch' || command === 'run') && !opts.promptFile) return { error: '--prompt-file is required' };
   return { command, opts };
 }
 
-/** Exit code for a result: a refusal, or a launched session that did not complete, is 1. */
+/** Exit code for a result: a refusal, a session that did not complete, or a run that was not delivered, is 1. */
 function exitFor(result) {
   if (!result.ok) return EXIT_REFUSED;
-  return result.event.type === 'session-end' && result.event.outcome !== 'completed' ? EXIT_REFUSED : EXIT_OK;
+  const { event } = result;
+  if (event.type === 'run-end') return event.result === 'delivered' ? EXIT_OK : EXIT_REFUSED;
+  return event.type === 'session-end' && event.outcome !== 'completed' ? EXIT_REFUSED : EXIT_OK;
 }
 
 /**

@@ -5,12 +5,15 @@
 export const SESSION_TOOLS = 'Bash,Read,Edit,Write';
 const ENV_ALLOW_LIST = ['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM'];
 
-/** Arguments after the executable. `--max-budget-usd` is left out when only wall-clock is enforced. */
-export function buildSessionArgs({ model, prompt, usd, timeOnly }) {
+/**
+ * Arguments after the executable. `--max-budget-usd` is left out when only wall-clock is enforced. With a
+ * `resumeId` the session continues that one (M4c-1 R2); persistence is on so there is something to resume.
+ */
+export function buildSessionArgs({ model, prompt, usd, timeOnly, resumeId }) {
   return [
-    '-p', prompt, '--model', model, '--output-format', 'stream-json', '--verbose', '--restricted',
+    '-p', prompt, ...(resumeId ? ['--resume', resumeId] : []), '--model', model, '--output-format', 'stream-json', '--verbose', '--restricted',
     '--tools', SESSION_TOOLS, '--allowedTools', SESSION_TOOLS, '--strict-mcp-config', '--disable-slash-commands',
-    '--no-session-persistence', ...(timeOnly ? [] : ['--max-budget-usd', String(usd)]),
+    ...(timeOnly ? [] : ['--max-budget-usd', String(usd)]),
   ];
 }
 
@@ -48,14 +51,17 @@ function parseLine(line) {
 /** Read stream-json lines one at a time; `summary()` is current after every `push`. Non-objects are skipped. */
 export function createStreamTracker() {
   const s = {
-    model: null, turns: 0, tokens: { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 },
+    model: null, sessionId: null, turns: 0, tokens: { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 },
     costUsd: null, subtype: null, isError: false, resultText: '', hasResult: false,
   };
   return {
     push(line) {
       const e = parseLine(line);
       if (!e) return;
-      if (e.type === 'system' && e.subtype === 'init' && s.model === null) s.model = typeof e.model === 'string' ? e.model : null;
+      if (e.type === 'system' && e.subtype === 'init' && s.model === null) {
+        s.model = typeof e.model === 'string' ? e.model : null;
+        s.sessionId = typeof e.session_id === 'string' ? e.session_id : null;
+      }
       else if (e.type === 'assistant') {
         s.turns += 1;
         addUsage(s.tokens, e.message?.usage);

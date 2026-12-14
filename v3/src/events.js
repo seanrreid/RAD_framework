@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { git } from './git.js';
 import { normalisePath } from './paths.js';
 
-export const EVENT_TYPES = Object.freeze(['approved', 'run-start', 'session-start', 'session-end', 'blocked']);
+export const EVENT_TYPES = Object.freeze(['approved', 'run-start', 'session-start', 'session-end', 'blocked', 'gate-result', 'run-end']);
 const ZERO_HASH = '0'.repeat(64);
 const RESERVED_KEYS = ['seq', 'type', 'at', 'prev'];
 const LOCK_SUFFIX = '.lock';

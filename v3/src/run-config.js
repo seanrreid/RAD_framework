@@ -64,7 +64,7 @@ function checkCeilings(ceilings) {
 /**
  * Load and validate the runner config. Throws an Error naming the problem.
  * @param {string} [path]
- * @returns {{claudePath:string, model:string, ceilings:object, timeOnly:boolean, runsRoot:string}}
+ * @returns {{claudePath:string, model:string, ceilings:object, timeOnly:boolean, runsRoot:string, retries:number}}
  */
 export function loadRunConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   const config = readJson(path);
@@ -73,5 +73,6 @@ export function loadRunConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   if (typeof config.model !== 'string' || config.model.trim() === '') configError('model must be a non-empty string');
   checkCeilings(config.ceilings);
   if (typeof config.timeOnly !== 'boolean') configError('timeOnly must be true or false');
+  if (!Number.isInteger(config.retries) || config.retries < 0) configError('retries must be a non-negative integer');
   return { ...config, runsRoot: resolveRunsRoot(config.runsRoot) };
 }

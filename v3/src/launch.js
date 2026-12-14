@@ -138,25 +138,26 @@ function watch({ command, args, cwd, env, ceilingMs, blockedFile, onLine }) {
   });
 }
 
-function endEvent(runId, watched, summary, verdict) {
+function endEvent(runId, attempt, watched, summary, verdict) {
   return {
-    type: 'session-end', runId, outcome: verdict.outcome, model: summary.model, turns: summary.turns,
-    tokens: summary.tokens, costUsd: summary.costUsd, durationMs: watched.durationMs, exitCode: watched.exitCode,
-    subtype: summary.subtype, message: watched.message ?? verdict.message,
+    type: 'session-end', runId, attempt, sessionId: summary.sessionId, outcome: verdict.outcome, model: summary.model,
+    turns: summary.turns, tokens: summary.tokens, costUsd: summary.costUsd, durationMs: watched.durationMs,
+    exitCode: watched.exitCode, subtype: summary.subtype, message: watched.message ?? verdict.message,
     ...(watched.blocked ? { reason: watched.blocked } : {}),
   };
 }
 
+const ZERO_TOKENS = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 };
+const addTokens = (a, b) => Object.fromEntries(Object.keys(ZERO_TOKENS).map((k) => [k, a[k] + b[k]]));
+
 /**
- * Launch one session for a started run.
- * @param {{repo: string, spec: string, promptFile: string, run?: string, config?: string,
- *   env?: object, ceilingMsOverride?: number}} opts   `ceilingMsOverride` is for tests only
- * @returns {Promise<{ok: true, event: object} | {ok: false, reason: string, detail: string}>}
+ * Everything a run needs before its first session: config, task, the run's `run-start`, ceilings, the isolated
+ * workspace, the first meter file and the `session-start` event. Returns a refusal or `{ ok: true, ctx }`.
  * @throws before any event is written when the config, prompt, log or workspace is unusable
  */
-export async function launch({ repo, spec, promptFile, run: runId, config: configPath = DEFAULT_RUN_CONFIG_PATH, env = process.env, ceilingMsOverride }) {
+export function prepareRun({ repo, spec, promptFile, run: runId, config: configPath = DEFAULT_RUN_CONFIG_PATH, ceilingMsOverride }) {
   const config = loadRunConfig(configPath);
-  const prompt = readPrompt(promptFile);
+  const task = readPrompt(promptFile);
   const events = readEvents(repo, spec);
   const run = findRun(events, runId);
   if (!run) return { ok: false, reason: 'no-run', detail: runId ? `no run-start for ${runId}` : `no run-start for ${spec}` };
@@ -166,42 +167,74 @@ export async function launch({ repo, spec, promptFile, run: runId, config: confi
   const ceilings = ceilingsFor(repo, run, config);
   const dir = runDir(repo, run.runId, config.runsRoot);
   const work = join(dir, 'work');
-  const sessionPrompt = buildSessionPrompt({ dir, work, spec: run.spec, task: prompt });
+  const sessionPrompt = buildSessionPrompt({ dir, work, spec: run.spec, task });
   createWorkspace(repo, dir, run);
   const ghConfigDir = join(dir, 'gh-empty');
   mkdirSync(ghConfigDir, { recursive: true });
-  const ceilingMs = ceilingMsOverride ?? ceilings.minutes * 60_000;
-  const meterFile = join(dir, METER_FILE);
-  const blockedFile = join(dir, BLOCKED_FILE);
-  rmSync(blockedFile, { force: true });
-  const tracker = createStreamTracker();
-  const startedAt = Date.now();
-  const writeMeter = () => {
-    const { turns, tokens } = tracker.summary();
-    writeJsonAtomic(meterFile, { startedAt, ceilingMs, turns, tokens });
+  const ctx = {
+    repo, config, run, ceilings, dir, work, ghConfigDir, sessionPrompt, startedAt: Date.now(),
+    ceilingMs: ceilingMsOverride ?? ceilings.minutes * 60_000,
+    meterFile: join(dir, METER_FILE), blockedFile: join(dir, BLOCKED_FILE),
+    totals: { turns: 0, tokens: { ...ZERO_TOKENS } },
   };
-  writeMeter();
+  writeJsonAtomic(ctx.meterFile, { startedAt: ctx.startedAt, ceilingMs: ctx.ceilingMs, turns: 0, tokens: ZERO_TOKENS });
   appendEvent(repo, run.spec, {
     type: 'session-start', runId: run.runId, adapter: ADAPTER, model: config.model, ceilings,
     enforcement: config.timeOnly ? 'time-only' : 'native',
   });
+  return { ok: true, ctx };
+}
+
+/**
+ * Run one session invocation (the first, or a resume of `resumeId`) for a prepared run, and record how it ended.
+ * `usd` and `ceilingMs` are what this invocation may use; the meter keeps showing the whole run.
+ * @returns {Promise<{event: object, summary: object, watched: object}>}
+ */
+export async function invokeSession(ctx, { attempt, prompt, resumeId = null, usd, ceilingMs, env = process.env }) {
+  const { repo, run, config, dir } = ctx;
+  const tracker = createStreamTracker();
+  rmSync(ctx.blockedFile, { force: true });
+  const writeMeter = () => {
+    const s = tracker.summary();
+    writeJsonAtomic(ctx.meterFile, {
+      startedAt: ctx.startedAt, ceilingMs: ctx.ceilingMs, turns: ctx.totals.turns + s.turns, tokens: addTokens(ctx.totals.tokens, s.tokens),
+    });
+  };
   const watched = await watch({
-    command: config.claudePath, cwd: work, env: sessionEnv(env, ghConfigDir, { RAD_RUN_DIR: dir }),
-    args: buildSessionArgs({ model: config.model, prompt: sessionPrompt, usd: ceilings.usd, timeOnly: config.timeOnly }),
-    ceilingMs, blockedFile,
+    command: config.claudePath, cwd: ctx.work, env: sessionEnv(env, ctx.ghConfigDir, { RAD_RUN_DIR: dir }),
+    args: buildSessionArgs({ model: config.model, prompt, usd, timeOnly: config.timeOnly, resumeId }),
+    ceilingMs, blockedFile: ctx.blockedFile,
     onLine: (line) => {
       const before = tracker.summary().turns;
       tracker.push(line);
       if (tracker.summary().turns !== before) writeMeter();
     },
   });
-  writeFileSync(join(dir, 'stream.jsonl'), watched.stdout);
-  writeFileSync(join(dir, 'stderr.txt'), watched.stderr);
+  const suffix = attempt === 1 ? '' : `-${attempt}`;
+  writeFileSync(join(dir, `stream${suffix}.jsonl`), watched.stdout);
+  writeFileSync(join(dir, `stderr${suffix}.txt`), watched.stderr);
   const summary = summarizeStream(watched.stdout.split('\n'));
   const verdict = classify({ summary, exitCode: watched.exitCode, timedOut: watched.timedOut, model: config.model, blocked: watched.blocked });
   if (watched.blocked) appendEvent(repo, run.spec, { type: 'blocked', runId: run.runId, reason: watched.blocked });
-  const event = appendEvent(repo, run.spec, endEvent(run.runId, watched, summary, verdict));
-  writeReport({ dir, work, runId: run.runId, event });
+  const event = appendEvent(repo, run.spec, endEvent(run.runId, attempt, watched, summary, verdict));
+  ctx.totals = { turns: ctx.totals.turns + summary.turns, tokens: addTokens(ctx.totals.tokens, summary.tokens) };
+  return { event, summary, watched };
+}
+
+/**
+ * Launch one session for a started run: no gate, no retry (M4a).
+ * @param {{repo: string, spec: string, promptFile: string, run?: string, config?: string,
+ *   env?: object, ceilingMsOverride?: number}} opts   `ceilingMsOverride` is for tests only
+ * @returns {Promise<{ok: true, event: object} | {ok: false, reason: string, detail: string}>}
+ */
+export async function launch(opts) {
+  const prep = prepareRun(opts);
+  if (!prep.ok) return prep;
+  const { ctx } = prep;
+  const { event } = await invokeSession(ctx, {
+    attempt: 1, prompt: ctx.sessionPrompt, usd: ctx.ceilings.usd, ceilingMs: ctx.ceilingMs, env: opts.env,
+  });
+  writeReport(ctx, event);
   return { ok: true, event };
 }
 
@@ -214,12 +247,12 @@ function buildSessionPrompt({ dir, work, spec, task }) {
   return composePrompt(runtime, task);
 }
 
-/** report.json (M4b R8): what a human or the next step needs to find after any session. */
-function writeReport({ dir, work, runId, event }) {
-  const log = decisionLogPath(dir);
-  writeFileSync(join(dir, 'report.json'), JSON.stringify({
-    runId, outcome: event.outcome, message: event.message, reason: event.reason ?? null, costUsd: event.costUsd,
-    tokens: event.tokens, durationMs: event.durationMs, branch: `rad/${runId}`, workspace: work,
-    decisionLog: { path: log, bytes: decisionLogBytes(log) },
+/** report.json (M4b R8): what a human or the next step needs to find after any session; `extra` adds fields. */
+export function writeReport(ctx, event, extra = {}) {
+  const log = decisionLogPath(ctx.dir);
+  writeFileSync(join(ctx.dir, 'report.json'), JSON.stringify({
+    runId: ctx.run.runId, outcome: event.outcome, message: event.message, reason: event.reason ?? null, costUsd: event.costUsd,
+    tokens: event.tokens, durationMs: event.durationMs, branch: `rad/${ctx.run.runId}`, workspace: ctx.work,
+    decisionLog: { path: log, bytes: decisionLogBytes(log) }, ...extra,
   }, null, 2));
 }
