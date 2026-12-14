@@ -10,6 +10,8 @@ import { makeCheckout } from './checkout.js';
 import { normalisePath } from './paths.js';
 import { specFingerprint } from './fingerprint.js';
 import { appendEvent, readEvents } from './events.js';
+import { loadQueueCap } from './run-config.js';
+import { queueRefusal } from './queue.js';
 
 const DEFAULT_REF = 'HEAD';
 const UNKNOWN_USER = 'unknown';
@@ -65,8 +67,10 @@ function executingStage(repo, commit, parse) {
   }
 }
 
-/** Lint both stages, check approval, then record the run snapshot. Launches nothing. */
-export function start({ repo, spec: specPath, ref }) {
+/** Check the review queue, lint both stages, check approval, then record the run snapshot. Launches nothing. */
+export function start({ repo, spec: specPath, ref, config }) {
+  const full = queueRefusal(repo, loadQueueCap(config));
+  if (full) return full;
   const events = readEvents(repo, specPath);
   const { commit, path, parse } = loadSpec(repo, ref, specPath);
   const lint = lintStatic(parse);

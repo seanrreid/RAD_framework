@@ -5,22 +5,30 @@
 import { approve, start } from './run.js';
 import { launch } from './launch.js';
 import { runLoop } from './loop.js';
+import { loadQueueCap } from './run-config.js';
+import { openRuns, discardRun } from './queue.js';
 
 export const EXIT_OK = 0;
 export const EXIT_REFUSED = 1;
 export const EXIT_ERROR = 2;
 
 const USAGE = [
-  'usage: rad-run <approve|start> --spec <path> [--ref <ref>]',
+  'usage: rad-run approve --spec <path> [--ref <ref>]',
+  '       rad-run start --spec <path> [--ref <ref>] [--config <file>]',
   '       rad-run launch --spec <path> --prompt-file <file> [--run <id>] [--config <file>]',
   '       rad-run run --spec <path> --prompt-file <file> [--run <id>] [--config <file>] [--gate-config <file>]',
+  '       rad-run queue [--config <file>]',
+  '       rad-run discard --spec <path> --run <id> [--reason <text>]',
 ].join('\n');
-const COMMANDS = { approve, start, launch, run: runLoop };
+const showQueue = ({ repo, config }) => ({ ok: true, event: { cap: loadQueueCap(config), open: openRuns(repo) } });
+const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun };
 const FLAGS = {
   approve: { '--spec': 'spec', '--ref': 'ref' },
-  start: { '--spec': 'spec', '--ref': 'ref' },
+  start: { '--spec': 'spec', '--ref': 'ref', '--config': 'config' },
   launch: { '--spec': 'spec', '--prompt-file': 'promptFile', '--run': 'run', '--config': 'config' },
   run: { '--spec': 'spec', '--prompt-file': 'promptFile', '--run': 'run', '--config': 'config', '--gate-config': 'gateConfig' },
+  queue: { '--config': 'config' },
+  discard: { '--spec': 'spec', '--run': 'run', '--reason': 'reason' },
 };
 
 /** Parse argv into { command, opts } or { error }. Unknown flags and missing values are errors. */
@@ -35,7 +43,8 @@ export function parseArgs(argv) {
     if (value === undefined || value.startsWith('--')) return { error: `${rest[i - 1]} requires a value` };
     opts[key] = value;
   }
-  if (typeof opts.spec !== 'string' || opts.spec.trim() === '') return { error: '--spec is required' };
+  if (command !== 'queue' && (typeof opts.spec !== 'string' || opts.spec.trim() === '')) return { error: '--spec is required' };
+  if (command === 'discard' && !opts.run) return { error: '--run is required' };
   if ((command === 'launch' || command === 'run') && !opts.promptFile) return { error: '--prompt-file is required' };
   return { command, opts };
 }
@@ -65,7 +74,8 @@ export async function main(argv, io = {}) {
   if (args.error) return fail(`${args.error}\n${USAGE}`);
   try {
     const result = await COMMANDS[args.command]({ repo: io.cwd ?? process.cwd(), ...args.opts });
-    out(JSON.stringify(result.ok ? result.event : { reason: result.reason, detail: result.detail }, null, 2));
+    const { ok, ...refusal } = result;
+    out(JSON.stringify(ok ? result.event : refusal, null, 2));
     return exitFor(result);
   } catch (e) {
     return fail(e.message);

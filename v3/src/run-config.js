@@ -30,6 +30,12 @@ function readJson(path) {
   }
 }
 
+/** The review-queue cap (PRD R37): a positive integer. */
+function checkQueueCap(value) {
+  if (!Number.isInteger(value) || value <= 0) configError('queueCap must be a positive integer');
+  return value;
+}
+
 function checkClaudePath(value) {
   if (typeof value !== 'string' || !isAbsolute(value)) return configError('claudePath must be an absolute path');
   try {
@@ -64,7 +70,7 @@ function checkCeilings(ceilings) {
 /**
  * Load and validate the runner config. Throws an Error naming the problem.
  * @param {string} [path]
- * @returns {{claudePath:string, model:string, ceilings:object, timeOnly:boolean, runsRoot:string, retries:number}}
+ * @returns {{claudePath:string, model:string, ceilings:object, timeOnly:boolean, runsRoot:string, retries:number, queueCap:number}}
  */
 export function loadRunConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   const config = readJson(path);
@@ -74,5 +80,13 @@ export function loadRunConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   checkCeilings(config.ceilings);
   if (typeof config.timeOnly !== 'boolean') configError('timeOnly must be true or false');
   if (!Number.isInteger(config.retries) || config.retries < 0) configError('retries must be a non-negative integer');
+  checkQueueCap(config.queueCap);
   return { ...config, runsRoot: resolveRunsRoot(config.runsRoot) };
+}
+
+/** Only the review-queue cap, so `start` and `queue` do not need Claude installed. */
+export function loadQueueCap(path = DEFAULT_RUN_CONFIG_PATH) {
+  const config = readJson(path);
+  if (!isObject(config)) configError('top level must be an object');
+  return checkQueueCap(config.queueCap);
 }

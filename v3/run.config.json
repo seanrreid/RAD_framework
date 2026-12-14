@@ -8,5 +8,6 @@
   },
   "timeOnly": false,
   "retries": 2,
+  "queueCap": 2,
   "runsRoot": "~/.rad-v3/runs"
 }

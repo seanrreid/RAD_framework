@@ -7,19 +7,24 @@ import { dirname, join, resolve } from 'node:path';
 import { git } from './git.js';
 import { normalisePath } from './paths.js';
 
-export const EVENT_TYPES = Object.freeze(['approved', 'run-start', 'session-start', 'session-end', 'blocked', 'gate-result', 'run-end']);
+export const EVENT_TYPES = Object.freeze(['approved', 'run-start', 'session-start', 'session-end', 'blocked', 'gate-result', 'run-end', 'landed', 'discarded']);
 const ZERO_HASH = '0'.repeat(64);
 const RESERVED_KEYS = ['seq', 'type', 'at', 'prev'];
 const LOCK_SUFFIX = '.lock';
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
+/** The directory holding every spec's log for this repository. */
+export function logDir(repo) {
+  const common = git(repo, ['rev-parse', '--git-common-dir']).trim();
+  return join(resolve(repo, common), 'rad-v3', 'events');
+}
+
 /** Absolute path of the log for `specPath`. */
 export function logPath(repo, specPath) {
   const spec = normalisePath(specPath);
   if (!spec.ok) throw new Error(`bad spec path "${specPath}": ${spec.error}`);
-  const common = git(repo, ['rev-parse', '--git-common-dir']).trim();
-  return join(resolve(repo, common), 'rad-v3', 'events', `${encodeURIComponent(spec.path)}.jsonl`);
+  return join(logDir(repo), `${encodeURIComponent(spec.path)}.jsonl`);
 }
 
 function checkLine(raw, lineNo, previous) {
