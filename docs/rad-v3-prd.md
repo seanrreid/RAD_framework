@@ -2,7 +2,7 @@
 Size: normal   # computed: Scope uses a wildcard (v3/**), so R5 gives normal
 
 Intent: The maintainer wants an agent-delivery workflow where the human types one command, reviews a
-spec, reviews a PR, and nothing else. RAD v1 steers the model with waves, per-wave gates,
+spec, reviews the delivered change, lands it, and nothing else. RAD v1 steers the model with waves, per-wave gates,
 sub-agents and 13 commands; strong models one-shot the same change with far fewer human
 calls (Freehand, arXiv 2612.02442). v3 moves RAD's determinism out of the process and into
 the spec: rules, edge cases and frozen checks are approved up front, one model session runs
@@ -11,15 +11,17 @@ the human two touchpoints and under ~10 minutes of attention, with an audit trai
 human is the one serial resource: generation is cheap, review is not. So the factory iterates freely
 inside its run, but what reaches the human is bounded by a hard review budget (a cap on reviewable
 lines) and a review-queue cap, and arrives with its evidence and its decisions attached.
+Work is trunk-based: there are no pull requests. A run happens on a private local branch; the
+human's landing command puts one squashed commit on main.
 
 Non-goals:
 - Waves, plan documents, per-wave gates, sub-agents, wave hooks. Rejected as nostalgia.
 - Auto-approval of normal-size changes. Only `small` skips approval, and size is computed.
-- Auto-merge. The human merges.
+- Pull requests and auto-landing. v3 is trunk-based; nothing reaches main except on the human's land command (R22, R39).
 - Epics, playbooks, insights dashboards. Not in the first cut of v3; revisit after the first cold run.
 - Strip-in-place of the old harness. v3 is built beside it and switched over whole.
 - An AI reviewer in the first cut. Revisit with review-minutes data (Q14).
-- Auto-splitting an over-budget change into stacked PRs. The gate stops; the human re-shapes (R34).
+- Auto-splitting an over-budget change into stacked changes. The gate stops; the human re-shapes (R34).
 - Parallel runs beyond the review-queue cap (R37). The cap is the concurrency limit.
 
 Scope: v3/**, .claude/commands/rad.md, docs/rad-v3-*.md
@@ -72,7 +74,7 @@ R28. WHEN a run starts THE system SHALL record a run snapshot in the run-start e
      SHALL equal the approved fingerprint (R7). The snapshot, not the approval, is the baseline for
      R15, R17 and R18.
 Run
-R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh branch with a
+R10. WHEN a run starts THE system SHALL launch exactly one model session on a fresh local branch (never pushed) with a
      tool allowlist of exactly: bash, file read, file edit/write (`rad meter` and `rad blocked` are bash commands).
      No sub-agents, hooks, todo or plan tools, or web tools. The line: a tool that imposes a
      process is out; a tool that only does work is in.
@@ -81,7 +83,7 @@ R11. THE runtime prompt SHALL describe the runtime only (tools, paths, meter), S
      The prompt is a single version-controlled file; any edit to it is a `normal`-size spec.
 R12. WHEN `rad meter` is invoked THE system SHALL print elapsed time, spend, and remaining budget.
 R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL terminate the session
-     and stop with a report, keeping the branch; no PR is opened. The ceiling is per run (retries
+     and stop with a report, keeping the branch; nothing is delivered. The ceiling is per run (retries
      share it). Defaults come from config by size: small $2 / 10 min, normal $10 / 90 min. A spec may
      lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
      and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
@@ -93,12 +95,12 @@ R13. IF elapsed time or spend exceeds the run's ceiling THEN the system SHALL te
 R14. WHILE any step executes repository code (the model session, the executing lint stage of R6, and
      every check run at the end gate) THE system SHALL run it with no credentials: scrubbed
      environment (no real HOME, no ssh agent, no gh or git credential helpers, no token variables).
-     Git push, `gh` and PR creation happen only in a separate delivery step that runs after the gate
-     passes and never executes repository code. A spec may declare a named credential exception
+     Git push happens only in the landing step (R39), which the human starts after the gate passes
+     and which never executes repository code (hooks disabled). A spec may declare a named credential exception
      (e.g. a read-only registry token); doing so forces `normal` size and the exception is part of the
      approved fingerprint. The network is open at baseline (known residual risk, see Q4).
 R30. THE session SHALL have a `rad blocked "<reason>"` command that ends the run at once: it records a
-     blocked event with the reason, writes a report, keeps the branch, opens no PR, and consumes no
+     blocked event with the reason, writes a report, keeps the branch, delivers nothing, and consumes no
      retry. It is the sanctioned exit for a spec the session finds wrong or infeasible.
 End gate (model-free)
 R15. WHEN the session ends THE system SHALL restore every modified or deleted Frozen file from the
@@ -109,7 +111,7 @@ R17. THE end gate SHALL diff against the run snapshot (R28), excluding the spec 
      SHALL fail if any changed file is outside Scope, any file is deleted that is not in the spec's
      `Deletes:` list, or the diff is empty.
 R18. IF by session end a Frozen file was modified or deleted, or a file was added inside the Frozen
-     tree, THEN the system SHALL record a tamper event and include it in the PR body (visibility,
+     tree, THEN the system SHALL record a tamper event and include it in the delivery evidence (visibility,
      not blocking).
 R32. THE end gate SHALL compute reviewable lines as added plus deleted lines in the diff against the
      run snapshot (R28), using rename detection, excluding the spec, the Frozen files, files matched
@@ -126,40 +128,47 @@ R34. IF reviewable lines exceed the review budget THEN the end gate SHALL fail w
      `over-review-budget` and R19 applies: the overage and the per-file counts are fed to the same
      session as the retry message (a bounded minimize pass; checks must still pass). OTHERWISE, once
      retries or budget are exhausted, the system SHALL stop with a report listing changed lines per
-     file and the rule-to-check matrix, keep the branch, and open no PR. It SHALL NOT split the change
+     file and the rule-to-check matrix, keep the branch, and deliver nothing. It SHALL NOT split the change
      or create any spec itself; the human re-shapes, and the report may be named in the next idea (R25).
 R35. WHEN the end gate runs THE system SHALL scan the diff for check-weakening signals: a modified or
      deleted pre-existing test file that is not Frozen, an added skip/only/todo marker, an added
      lint or type suppression, a lowered coverage or lint threshold. The signal list is one file in
      the repo (heuristic). IF a signal is found and the spec's `Edits-tests:` list does not name the
-     file THEN the gate SHALL fail (R19 applies); IF it is named THEN the finding goes in the PR body
-     (R38). A non-empty `Edits-tests:` forces size `normal` (R5).
+     file THEN the gate SHALL fail (R19 applies); IF it is named THEN the finding goes in the delivery
+     evidence (R38). A non-empty `Edits-tests:` forces size `normal` (R5).
 R36. IF a retry after a gate failure produces a diff identical to the previous attempt's diff and the
      same set of failing checks THEN the system SHALL stop with a report without consuming further
      retries. Retries are for progress, not repetition.
 R19. IF the end gate fails AND retries remain (default 2) AND budget remains THEN the system SHALL
      feed the failing output to the same session and re-run the gate; OTHERWISE stop with a
-     report, keep the branch, open no PR.
+     report, keep the branch, deliver nothing.
 Delivery
-R20. WHEN the end gate passes THE system SHALL open a PR whose body has the rule-to-check trace
-     matrix, check results, spend, attempts and tamper events, in the order fixed by R38.
-R21. THE system SHALL append approval, run-start and gate-result events to an append-only log per spec.
+R20. WHEN the end gate passes THE system SHALL mark the run delivered: keep the run branch and write
+     an evidence file (rule-to-check trace matrix, check results, spend, attempts and tamper events,
+     in the order fixed by R38) beside the run's report. Nothing is pushed.
+R21. THE system SHALL append approval, run-start, gate-result and landed events to an append-only log per spec.
      Every gate-result event SHALL carry reviewable lines and the cap in force (R32, R33), so
      recalibrating the cap is a query, not a project.
-R22. THE system SHALL NOT merge a PR.
-R37. WHEN a run is requested AND the number of delivered v3 PRs that are still open (neither merged
-     nor closed) is at or above the review-queue cap (config; default 2) THEN the system SHALL
-     refuse to start the run and name the open PRs. Drafting and approval are not affected. IF the
-     open-PR count cannot be determined (offline, host CLI error) THEN the run SHALL be refused
-     (fail closed). The cap is the concurrency limit; changing it means editing config, a protected
-     path, hence a `normal` spec.
-R38. THE PR body SHALL lead with, in this order: intent (from the spec), the session's decision log
+R22. THE system SHALL NOT put a change on main, or push anything, except through R39 on the human's
+     explicit land command.
+R37. WHEN a run is requested AND the number of delivered runs that are neither landed nor discarded
+     is at or above the review-queue cap (config; default 2) THEN the system SHALL refuse to start
+     the run and name them. Drafting and approval are not affected. The count is read from the event
+     log; IF the log cannot be read THEN the run SHALL be refused (fail closed). The cap is the
+     concurrency limit; changing it means editing config, a protected path, hence a `normal` spec.
+R38. THE delivery evidence (the evidence file of R20, and the body of the landing commit) SHALL lead with, in this order: intent (from the spec), the session's decision log
      verbatim, check-weakening and tamper findings (R18, R35), reviewable lines against the cap, then
      the rule-to-check trace matrix, results, spend and attempts. The session SHALL write a decision
      log to a run-directory file outside the repository tree, stating what it chose beyond the
      rules and what it ruled out. IF the log is missing or empty THEN the end gate SHALL fail. The
      gate checks structure only; whether the decisions are right is the human's call. A summary never
      replaces the evidence.
+R39. WHEN the human runs the land command for a delivered run THE system SHALL squash the run branch
+     onto main as exactly one commit whose message body is the delivery evidence (R38) and push it,
+     then append a landed event. IF the run is not delivered, or main's tip is not the commit the run
+     branched from (or a descendant that leaves the run's diff unchanged), THEN it SHALL refuse and
+     change nothing. It SHALL NOT rebase, resolve conflicts, or retry a failed push; the human
+     re-runs. Landing is a separate step from the gate and never executes repository code (R14).
 Provenance
 R23. WHEN a run starts THE system SHALL record the adapter and the exact model in the run-start
      event, and every gate-result event SHALL carry the same pair per attempt. IF the model cannot
@@ -192,8 +201,8 @@ E6.  a new-behavior check that already passes pre-change -> lint fails          
 E7.  approval exists for an older fingerprint -> run refused                                (R7, R9)
 E8.  model edits or deletes a Frozen test or helper -> restored before gate, tamper event recorded (R15, R18)
 E9.  model adds tests outside the frozen set -> allowed, reported, not required             (R16)
-E10. spend ceiling hit mid-command -> session killed, report written, branch kept, no PR    (R13)
-E11. retries exhausted -> stop with report, branch kept, no PR                              (R19)
+E10. spend ceiling hit mid-command -> session killed, report written, branch kept, nothing delivered (R13)
+E11. retries exhausted -> stop with report, branch kept, nothing delivered               (R19)
 E12. checks pass but diff is empty -> gate fails                                            (R17)
 E13. a check is flaky -> counted as one run; failure is failure, noted in the report        (R16)
 E14. spec declares any deletion -> computed size is `normal`                                (R5)
@@ -227,7 +236,7 @@ E39. a category has no tagged edge case and no `N/A {category}` line -> lint fai
 E40. the adapter overshoots the dollar ceiling within one turn -> tolerated; no further turn starts (R13)
 E41. the adapter reports no per-turn spend -> run refused, unless config selects time-only
      enforcement, which is recorded in the run-start event                                  (R13)
-E42. the session calls `rad blocked` -> run ends, blocked event with reason, report, branch kept, no PR (R30)
+E42. the session calls `rad blocked` -> run ends, blocked event with reason, report, branch kept, nothing delivered (R30)
 E43. `rad blocked` after a failed gate attempt -> no further retry is consumed or started   (R19, R30)
 E44. drafting requests bash, web or any tool outside its allowlist -> denied                (R31)
 E45. {zero} reviewable lines exactly at the budget -> passes; one over -> `over-review-budget`   (R33, R34)
@@ -237,17 +246,20 @@ E48. `normal` spec declares a Review budget above the hard cap -> lint fails    
 E49. diff touches only lockfile or generated paths -> zero reviewable lines                       (R32)
 E50. a pure rename -> not counted as added plus deleted lines                                     (R32)
 E51. a wholly deleted file -> counts as one line                                                  (R32)
-E52. over budget with retries remaining -> overage fed back; an under-budget retry goes on to the PR (R34, R19)
-E53. over budget after retries or budget are exhausted -> stop, per-file report, branch kept, no PR (R34)
+E52. over budget with retries remaining -> overage fed back; an under-budget retry goes on to delivery (R34, R19)
+E53. over budget after retries or budget are exhausted -> stop, per-file report, branch kept, nothing delivered (R34)
 E54. model edits a pre-existing, non-Frozen test not named in `Edits-tests:` -> gate fails        (R35)
 E55. model adds a skip/only/todo marker or a lint or type suppression -> gate fails              (R35)
 E56. model lowers a coverage or lint threshold -> gate fails                                      (R35)
 E57. spec names a file in `Edits-tests:` -> computed size is `normal`; the edit is reported       (R5, R35)
 E58. a retry yields a byte-identical diff and the same failing checks -> stop, no further retry  (R36)
-E59. open v3 PRs at the queue cap -> run refused, PRs named; drafting and approval still work    (R37)
-E60. open-PR count unavailable (offline or host CLI error) -> run refused, fail closed           (R37)
+E59. delivered, unlanded runs at the queue cap -> run refused, runs named; drafting and approval still work    (R37)
+E60. event log unreadable when counting the queue -> run refused, fail closed                    (R37)
 E61. {missing} decision log missing or empty -> end gate fails                                    (R38)
-E62. weakening or tamper findings present -> they appear above the trace matrix in the PR body   (R38)
+E62. weakening or tamper findings present -> they appear above the trace matrix in the delivery evidence (R38)
+E63. {missing} land requested for a run that is not delivered (gate failed, blocked, discarded) -> refused, nothing changed (R39)
+E64. main moved past the run's base in a way that changes the run's diff -> land refused, nothing changed (R39)
+E65. a successful land -> exactly one new commit on main, evidence in its body, one landed event (R39, R21)
 N/A {non-array}: specs are markdown parsed into sections, not JSON arrays.
 
 ## Checks   (frozen at the run snapshot; the model may add tests, never edit or delete Frozen files)
@@ -273,6 +285,7 @@ C19 [R34,R36,E52,E53,E58]: node --test --test-name-pattern='\[R34\]|\[R36\]' v3/
 C20 [R35,E54,E55,E56,E57]: node --test --test-name-pattern='\[R35\]' v3/test/
 C21 [R37,E59,E60]: node --test --test-name-pattern='\[R37\]' v3/test/
 C22 [R38,E61,E62]: node --test --test-name-pattern='\[R38\]' v3/test/
+C23 [R39,E63,E64,E65]: node --test --test-name-pattern='\[R39\]' v3/test/
 
 ## Done
 All checks pass. Scope clean. No frozen file modified. This PRD lints clean under v3's own lint.
@@ -287,14 +300,14 @@ M3. Approval, run snapshot + fingerprint, ported minimally from harness/events.j
 M4. Runner: starts with a spike (is per-turn spend observable in a headless session? see Q11), then
     prompt, meter, blocked exit, ceilings, retry loop, no-progress stop, queue cap; reuses M1's
     scrubbed env (R10-R14, R19, R30, R36, R37).
-M5. `/rad` command, draft step, PR body with decision log (R1, R2, R20, R22, R24-R26, R31, R38). First
+M5. `/rad` command, draft step, delivery evidence with decision log, land command (R1, R2, R20, R22, R24-R26, R31, R38, R39). First
     cold run: v3 builds something not yet built, from a one-line idea, on a normal-size spec.
 Then: switchover spec (protected paths; normal size) deletes v1 and renames v3/.
 
 ## Technical notes
-Node with node:test and no new dependencies (AGENTS.md: never assume a library). Plain git and
-`gh`. Headless model session (v1 already proves headless deliver works anywhere). Keep from v1:
-approval event + fingerprint, check-scope matcher, PR-body generator, provenance, config.
+Node with node:test and no new dependencies (AGENTS.md: never assume a library). Plain git; no
+host CLI is needed. Headless model session (v1 already proves headless deliver works anywhere). Keep from v1:
+approval event + fingerprint, check-scope matcher, evidence generator, provenance, config.
 Audit for deletion at switchover: waves/plan-tasks/plan-status, stop matrix, hook runner,
 orchestrator and mapper agents, most commands and skills. This list is a hypothesis, not read in full.
 
@@ -306,11 +319,11 @@ Q2. DECIDED: launch frontier-only, no scaffolded mode (Freehand: weaker models s
     The end gate is the scorer. BASELINE to match or beat, from v1 scaffolding on one untagged
     model: 88.4% first-attempt wave success (168/190), 97.4% eventual (185/190).
 Q3. DECIDED: v1 drafts checks in the same session as the spec (shown to the human at approval for
-    `normal`; red-first and PR review are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
+    `normal`; red-first and review at landing are the defenses for `small`). PLANNED EXPERIMENT: A/B independent
     check drafting (fresh session sees rules and edge cases only) inside the restarted review-minutes
     trial; measure holes found in review, and rule ambiguity (checks that disagree with the rules' intent).
 Q4. DECIDED (#244): the first cut of v3 runs the session credential-free (scrubbed env, throwaway HOME); the
-    harness owns push, gh and PR creation. The maintainer's deliveries need no mid-session credentials.
+    harness owns push (the land command). The maintainer's deliveries need no mid-session credentials.
     DEFERRED hardening behind the same interface: an OS sandbox (container, or sandbox-exec, which
     Apple has deprecated) for filesystem reads and network policy. RESIDUAL RISK until then: the
     session shares the machine's filesystem and has open network, so it can read other local files and
@@ -329,7 +342,7 @@ Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (
 Q9. Which model is the v3 default? Must be named in config (R23). Also verify whether v1's
     `--allowedTools Bash` really excluded the edit tool in headless mode; bears on R10.
 Q10. Lint checks structure, not quality: a thin idea can yield a thin spec that passes lint with trivial
-    rules. Defenses are the human at approval (`normal`), red-first and PR review (`small`), and the
+    rules. Defenses are the human at approval (`normal`), red-first and review at landing (`small`), and the
     Assumptions section. R24's "ambiguous" is a model judgement, so its checks assert structure only
     (question count <= 1, Assumptions present, no auto-continue). Measure via review-minutes and the Q3 A/B.
 Q11. Spend observability: v1 recorded cost per attempt after the fact. The M4 spike must show per-turn
@@ -344,7 +357,7 @@ Q12. Review-budget numbers are provisional: small 100, normal 400, hard cap 1000
      backtest over v1 deliveries.
      BACKTEST (M2, `rad-gate budget main~50..main`, 2026-12-11; v1 squash commits, 32 of 50 are
      `Deliver:`): all 50 commits: median 369 reviewable lines, p90 936, max 1341; 24 over 400, 3 over
-     1000. Excluding v1's own `.agents/` artifacts (plans, state, logs), which v3 PRs will not carry:
+     1000. Excluding v1's own `.agents/` artifacts (plans, state, logs), which v3 changes will not carry:
      median 212, p90 690, max 1055; 15 over 400, 2 over 1000; the 32 deliveries alone: median 373,
      p90 704, max 1055, 15 over 400, 2 over 1000. So 400 is roughly v1's median delivery and 1000
      would have passed all but two; a 400 default is a real tightening, not a rubber stamp, and the
@@ -373,3 +386,7 @@ Q18. `Edits-tests:` doubles as the declared-exception list for any file the weak
      file contains the strings it scans for. The exception is explicit, forces `normal` size and is part
      of the approved fingerprint, which is the point; the name is misleading. Consider renaming the field
      (`Weakens:`) at the switchover.
+Q19. Trunk safety. With no PR, nothing runs between the gate and main except what the land command
+     runs. Today CI triggers only on `pull_request`, so a push to main runs no checks. Needs: a push
+     trigger (PR-base-dependent v1 jobs gated to PRs) and a decision on whether `land` runs the
+     repo's CI lints locally before pushing. A bad landing is undone by `git revert`, the human's call.
