@@ -12,6 +12,7 @@ const CATEGORY_LINES = [
  * @param {string} [o.scope]        Scope field value
  * @param {string} [o.frozen]       Frozen field value
  * @param {string} [o.deletes]      Deletes field value
+ * @param {string} [o.budget]       value of `Budget:` (default 'default')
  * @param {string} [o.reviewBudget] value of `Review budget:`; undefined omits the line, '' leaves it empty
  * @param {string} [o.editsTests]   value of `Edits-tests:`; undefined omits the line
  * @param {string} [o.size]         value of `Size:`; undefined omits the line
@@ -19,7 +20,7 @@ const CATEGORY_LINES = [
  * @param {string} [o.citeRule]     rule every check cites (default R1; use a missing id to break lint)
  */
 export function specText({
-  scope = 'src/**', frozen = 'frozen/**', deletes = 'none', reviewBudget, editsTests, size,
+  scope = 'src/**', frozen = 'frozen/**', deletes = 'none', budget = 'default', reviewBudget, editsTests, size,
   checks = ['node frozen/ok.js'], citeRule = 'R1',
 } = {}) {
   const header = [
@@ -29,7 +30,7 @@ export function specText({
     `Scope: ${scope}`,
     `Deletes: ${deletes}`,
     `Frozen: ${frozen}`,
-    'Budget: default',
+    `Budget: ${budget}`,
   ];
   if (reviewBudget !== undefined) header.push(`Review budget: ${reviewBudget}`.trimEnd());
   if (editsTests !== undefined) header.push(`Edits-tests: ${editsTests}`);

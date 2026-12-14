@@ -94,7 +94,7 @@ R13. IF elapsed time exceeds the run's ceiling THEN the system SHALL terminate t
      An absent `Budget:` means the size default. Wall-clock is enforced exactly; the dollar ceiling may
      be overshot by at most one turn (observed: a $0.05 cap spent $0.43 in one turn). IF the adapter has
      no native budget flag THEN the run SHALL be refused unless config explicitly selects time-only
-     enforcement, which is recorded in the run-start event.
+     enforcement, which is recorded in the session-start event.
 R14. WHILE any step executes repository code in the executing lint stage (R6) or at the end gate THE
      system SHALL run it with no credentials: scrubbed environment (no real HOME, no ssh agent, no gh or
      git credential helpers, no token variables). THE model session SHALL run with the real HOME and
@@ -176,7 +176,7 @@ R39. WHEN the human runs the land command for a delivered run THE system SHALL s
      change nothing. It SHALL NOT rebase, resolve conflicts, or retry a failed push; the human
      re-runs. Landing is a separate step from the gate and never executes repository code (R14).
 Provenance
-R23. WHEN a run starts THE system SHALL record the adapter and the exact model in the run-start
+R23. WHEN a session starts THE system SHALL record the adapter and the exact model in the session-start
      event, and every gate-result event SHALL carry the same pair per attempt. IF the model cannot
      be determined THEN the run SHALL be refused (fail closed). The default model is named
      explicitly in config, never inherited from the CLI default. (v1 recorded the model on 0 of
@@ -241,7 +241,7 @@ E38. model adds a helper file inside the Frozen tree -> allowed, reported as a t
 E39. a category has no tagged edge case and no `N/A {category}` line -> lint fails naming it (R4)
 E40. the adapter overshoots the dollar ceiling within one turn -> tolerated; no further turn starts (R13)
 E41. the adapter has no native budget flag -> run refused, unless config selects time-only
-     enforcement, which is recorded in the run-start event                                  (R13)
+     enforcement, which is recorded in the session-start event                               (R13)
 E42. the session calls `rad blocked` -> run ends, blocked event with reason, report, branch kept, nothing delivered (R30)
 E43. `rad blocked` after a failed gate attempt -> no further retry is consumed or started   (R19, R30)
 E44. drafting requests bash, web or any tool outside its allowlist -> denied                (R31)
