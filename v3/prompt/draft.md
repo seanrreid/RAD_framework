@@ -6,7 +6,8 @@ Write the spec to {{spec}}, following the template below, and write the failing 
 - You can read, search and write files, nothing else. Write only the spec and new test files; never change an existing file.
 - The spec's `Frozen:` list must cover every test file, helper and fixture its checks need.
 - Every check must fail before the change is made, and every rule needs at least one check.
-- Rules say what must be true, never how. Give edge cases tags, one each of {empty}, {missing}, {zero}, {non-array}, or an `N/A {tag}: reason` line.
+- Do not write a `Size:` line; it is computed. Write check commands plainly, never in backticks.
+- Rules say what must be true, never how. Give edge cases tags, all four of {empty}, {missing}, {zero} and {non-array}: each needs a tagged edge case or an `N/A {tag}: reason` line, which is a line of its own that starts with N/A and is not numbered.
 - Record every uncertainty you resolve yourself under `Assumptions:`.
 - Do not read other specs unless the idea names them.
 - You may ask at most one question, and only if the idea has materially different readings. To ask, reply with a first line `QUESTION: <the question>` and write no files. Otherwise ask nothing, and finish by replying `drafted`.

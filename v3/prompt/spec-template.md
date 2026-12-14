@@ -1,5 +1,4 @@
 # <short title>
-Size: normal
 Intent: <what the maintainer wants and why; what "good" means>
 Non-goals:
 - <what this will not do>
@@ -21,7 +20,7 @@ E3.  {zero} <input -> expected>   (R1)
 E4.  {non-array} <input -> expected>   (R1)
 
 ## Checks   (frozen at the run snapshot)
-C1  [R1,E1,E2,E3,E4]: <one command that fails now and passes when the rules hold>
+C1  [R1,E1,E2,E3,E4]: <one shell command, no backticks, that fails now and passes when the rules hold>
 
 ## Done
 <how the maintainer will know it is finished>
