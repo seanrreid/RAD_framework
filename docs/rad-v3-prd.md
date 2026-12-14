@@ -367,6 +367,16 @@ Q11. ANSWERED (M4 spike, claude 2.1.346, 2026-12-14): per-turn DOLLARS are not o
      `subtype: success`, so the exit code and `is_error` both matter. stdin must be redirected (`</dev/null`).
      A minimal restricted session costs about $0.001-0.015. An unrestricted session loaded the maintainer's
      hooks, MCP servers and CLAUDE.md: 106k tokens, $0.43 in the first turn. Hence R10, R12, R13.
+     RESUME (M4c spike, 2026-12-14): `claude -p <follow-up> --resume <session_id>` with the same flags works
+     from a fresh process in the same working directory. The session id is on the `init` event and on `result`;
+     the model remembers the earlier turns, the restricted tool set carries over, and nearly everything is a
+     cache read (a resumed turn cost about $0.001-0.007). It needs persistence: `--no-session-persistence`,
+     which M4a passes, must be dropped, and the transcript is then written under ~/.claude/projects/<cwd slug>/.
+     `total_cost_usd` is CUMULATIVE for the session across resumes; `num_turns` is per invocation; and
+     `--max-budget-usd` is PER INVOCATION (a resume capped below the session's spend so far still ran). So
+     retries share one ceiling only if the launcher passes the remaining budget (ceiling minus the cumulative
+     cost so far) to each resume, and sums wall-clock itself. A killed invocation reports no cost, so retries
+     can follow only a session that ended with a result.
 Q12. Review-budget numbers are provisional: small 100, normal 400, hard cap 1000 reviewable lines.
      Basis: Google's review guide (100 usually reasonable, 1000 usually too large; reviewers may reject
      a change for size alone), the Cisco/SmartBear study (defect finding drops past 200-400 lines),
