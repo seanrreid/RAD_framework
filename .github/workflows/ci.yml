@@ -8,6 +8,8 @@ name: RAD CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 jobs:
   # Layer 1 — harness unit/integration suite (node --test).
@@ -82,6 +84,8 @@ jobs:
 
   # All PRs — event logs are append-only audit trails (fail-closed).
   events-append-only:
+    # Reads the PR base sha; meaningless on a push to main (trunk-based, PRD Q19).
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # fetch-depth: 0 — the check diffs against the PR base sha, which a
@@ -94,6 +98,8 @@ jobs:
 
   # All PRs — the /rad-insights disposition ledger is append-only (fail-closed).
   ledger-append-only:
+    # Reads the PR base sha; meaningless on a push to main (trunk-based, PRD Q19).
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # fetch-depth: 0 — same reason as events-append-only: the base sha must resolve.
@@ -191,6 +197,8 @@ jobs:
   # is covered. Ordinary PRs (exit 3) get an explicit skip notice; an ambiguous
   # match or bad input fails the job closed.
   deliver-integrity:
+    # Reads the PR base sha; meaningless on a push to main (trunk-based, PRD Q19).
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # fetch-depth: 0 — ancestry (merge-base --is-ancestor) and the
@@ -269,6 +277,8 @@ jobs:
   # continue-on-error keeps the job green on lint failure; findings surface as
   # warning annotations only.
   plan-lint:
+    # Reads the PR base sha; meaningless on a push to main (trunk-based, PRD Q19).
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # fetch-depth: 0 — the changed-plan detection diffs against the PR base
@@ -304,6 +314,8 @@ jobs:
   # as warning annotations); a mechanical failure (script exit non-zero)
   # fails the job. Not continue-on-error.
   matrix-replay:
+    # Reads the PR base sha; meaningless on a push to main (trunk-based, PRD Q19).
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # fetch-depth: 0 — the table-change detection diffs against the PR base
