@@ -42,7 +42,7 @@ export const GOOD_STREAM = [init(), assistant({ input_tokens: 2, output_tokens: 
 
 // The fake session. A scenario is either the simple M4a shape (lines, exit, sleepMs, child, checkLog) or a
 // list of `steps` run in order: { print: [events] } { sleep: ms } { rad: [args] } { log: text } { write: {path: text} }
-// { exit: code }. `invocations: [scenario, ...]` picks one scenario per call (the last repeats), for retries.
+// { waitForChild: true } { exit: code }. `invocations: [scenario, ...]` picks one scenario per call (the last repeats), for retries.
 const FAKE_SOURCE = (execPath) => `#!${execPath}
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const dir = __dirname;
@@ -71,6 +71,10 @@ async function runSteps() {
   for (const st of sc.steps) {
     for (const l of st.print || []) out(l);
     if (st.sleep) await wait(st.sleep);
+    if (st.waitForChild) {
+      const pidFile = path.join(dir, 'child.pid');
+      for (let i = 0; i < 250 && !fs.existsSync(pidFile); i++) await wait(20);
+    }
     if (st.rad) {
       const r = cp.spawnSync(process.execPath, [sc.radBin, ...st.rad], { env: process.env, encoding: 'utf8' });
       record.radCalls.push({ args: st.rad, status: r.status, stdout: r.stdout, stderr: r.stderr });

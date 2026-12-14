@@ -320,7 +320,7 @@ test('[R13] usage errors and an unknown flag exit 2 with a JSON error', (t) => {
 // ---- R11: the wall-clock ceiling ----
 
 test('[R11][E21] a session past the ceiling is killed with its child processes and ends timeout', async (t) => {
-  const L = launchRepo({ scenario: { lines: [init()], sleepMs: 60000, child: true } });
+  const L = launchRepo({ scenario: { child: true, steps: [{ print: [init()] }, { waitForChild: true }, { sleep: 60000 }] } });
   t.after(L.cleanup);
   const started = Date.now();
   const out = await launch({ repo: L.repo.dir, spec: SPEC, promptFile: L.promptFile, config: L.configPath, ceilingMsOverride: 600 });

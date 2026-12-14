@@ -24,7 +24,7 @@ async function waitFor(fn, ms = 4000) {
 }
 const blockedScenario = (reason = ['cannot', 'proceed'], extra = {}) => ({
   child: true,
-  steps: [{ print: [init(), assistant({ output_tokens: 3 })] }, { sleep: 300 }, { rad: ['blocked', ...reason] }, { sleep: 60000 }],
+  steps: [{ print: [init(), assistant({ output_tokens: 3 })] }, { waitForChild: true }, { sleep: 300 }, { rad: ['blocked', ...reason] }, { sleep: 60000 }],
   ...extra,
 });
 
