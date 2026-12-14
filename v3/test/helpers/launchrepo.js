@@ -1,12 +1,16 @@
-// Plumbing for the M4a tests: a fake `claude` executable, a runner config that points at it, and a repo
+// Plumbing for the M4a/M4b tests: a fake `claude` executable, a runner config that points at it, and a repo
 // with an approved, started run ready to launch. No test here talks to a real model.
 import { writeFileSync, chmodSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runRepo, SPEC } from './runrepo.js';
 import { makeTmp } from './gitrepo.js';
+import { runDir } from '../../src/launch.js';
+import { loadRuntimePrompt, renderRuntimePrompt, composePrompt } from '../../src/prompt.js';
 
 export const MODEL = 'test-model';
 export const PROMPT = 'Make the checks pass. This is a test prompt.';
+export const RAD_BIN = fileURLToPath(new URL('../../bin/rad', import.meta.url));
 
 export const RUN_CONFIG = Object.freeze({
   model: MODEL,
@@ -31,20 +35,44 @@ export const result = (o = {}) => ({
 export const GOOD_STREAM = [init(), assistant({ input_tokens: 2, output_tokens: 16, cache_creation_input_tokens: 100 }),
   assistant({ input_tokens: 3, output_tokens: 4, cache_read_input_tokens: 50 }), result()];
 
+// The fake session. A scenario is either the simple M4a shape (lines, exit, sleepMs, child, checkLog) or a
+// list of `steps` run in order: { print: [events] } { sleep: ms } { rad: [args] } { log: text } { exit: code }.
 const FAKE_SOURCE = (execPath) => `#!${execPath}
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const dir = __dirname;
 const sc = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
-const record = { argv: process.argv.slice(2), env: process.env, cwd: process.cwd() };
+const recordPath = path.join(dir, 'record.json');
+const record = { argv: process.argv.slice(2), env: process.env, cwd: process.cwd(), radCalls: [] };
+const meterFile = process.env.RAD_RUN_DIR && path.join(process.env.RAD_RUN_DIR, 'meter.json');
+if (meterFile && fs.existsSync(meterFile)) record.meterAtStart = fs.readFileSync(meterFile, 'utf8');
 if (sc.checkLog && fs.existsSync(sc.checkLog)) record.logAtStart = fs.readFileSync(sc.checkLog, 'utf8');
-fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify(record));
+const save = () => fs.writeFileSync(recordPath, JSON.stringify(record));
+save();
 fs.appendFileSync(path.join(dir, 'calls.log'), 'call\\n');
-function run() {
-  if (sc.child) {
-    cp.spawn(process.execPath, ['-e', 'require("fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)',
-      path.join(dir, 'child.pid')], { stdio: 'ignore' });
+const out = (l) => process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function startChild() {
+  cp.spawn(process.execPath, ['-e', 'require("fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)',
+    path.join(dir, 'child.pid')], { stdio: 'ignore' });
+}
+async function runSteps() {
+  for (const st of sc.steps) {
+    for (const l of st.print || []) out(l);
+    if (st.sleep) await wait(st.sleep);
+    if (st.rad) {
+      const r = cp.spawnSync(process.execPath, [sc.radBin, ...st.rad], { env: process.env, encoding: 'utf8' });
+      record.radCalls.push({ args: st.rad, status: r.status, stdout: r.stdout, stderr: r.stderr });
+      save();
+    }
+    if (st.log !== undefined) fs.writeFileSync(path.join(process.env.RAD_RUN_DIR, 'decision-log.md'), st.log);
+    if (st.exit !== undefined) process.exit(st.exit);
   }
-  for (const l of sc.lines || []) process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n');
+  process.exit(0);
+}
+function run() {
+  if (sc.child) startChild();
+  if (sc.steps) { runSteps(); return; }
+  for (const l of sc.lines || []) out(l);
   if (sc.sleepMs) setTimeout(() => process.exit(sc.exit || 0), sc.sleepMs);
   else process.exit(sc.exit == null ? 0 : sc.exit);
 }
@@ -62,7 +90,7 @@ export function makeFakeClaude(scenario = {}) {
   chmodSync(path, 0o755);
   const api = {
     dir, path,
-    setScenario(next) { writeFileSync(join(dir, 'scenario.json'), JSON.stringify(next)); },
+    setScenario(next) { writeFileSync(join(dir, 'scenario.json'), JSON.stringify({ radBin: RAD_BIN, ...next })); },
     record: () => JSON.parse(readFileSync(join(dir, 'record.json'), 'utf8')),
     calls: () => (existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8').split('\n').filter(Boolean).length : 0),
     childPid: () => (existsSync(join(dir, 'child.pid')) ? Number(readFileSync(join(dir, 'child.pid'), 'utf8')) : null),
@@ -82,7 +110,7 @@ export function writeRunConfig(claudePath, overrides = {}) {
 /**
  * A repo with a committed spec, an approval and a run-start, plus a fake claude, config and prompt file.
  * @param {object} [o]
- * @param {object} [o.scenario]   what the fake does (lines, exit, sleepMs, child, checkLog)
+ * @param {object} [o.scenario]   what the fake does
  * @param {object} [o.config]     config overrides
  * @param {object} [o.runRepoOpts]
  * @param {boolean} [o.started]   false leaves the run un-started
@@ -108,7 +136,18 @@ export function launchRepo({ scenario = { lines: GOOD_STREAM }, config = {}, run
     rmSync(fake.dir, { recursive: true, force: true });
     rmSync(runsRoot, { recursive: true, force: true });
   };
-  return { ...r, cleanup, fake, runsRoot, configPath, promptFile, runStart, runId: runStart?.runId, args, launch };
+  const self = { ...r, cleanup, fake, runsRoot, configPath, promptFile, runStart, runId: runStart?.runId, args, launch };
+  self.dir = () => runDir(r.repo.dir, self.runId, runsRoot);
+  return self;
+}
+
+/** The prompt argument the launcher must give the session for this run: runtime prompt, blank line, task. */
+export function expectedPrompt(L, task = PROMPT) {
+  const dir = L.dir();
+  const runtime = renderRuntimePrompt(loadRuntimePrompt(), {
+    spec: join(dir, 'work', SPEC), decisionLog: join(dir, 'decision-log.md'), rad: RAD_BIN,
+  });
+  return composePrompt(runtime, task);
 }
 
 export { SPEC };

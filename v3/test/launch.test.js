@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, realpathSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { launchRepo, init, assistant, result, GOOD_STREAM, MODEL, PROMPT, SPEC, writeRunConfig } from './helpers/launchrepo.js';
+import { launchRepo, init, assistant, result, GOOD_STREAM, MODEL, SPEC, writeRunConfig, expectedPrompt } from './helpers/launchrepo.js';
 import { readEvents, logPath } from '../src/events.js';
 import { buildSessionArgs } from '../src/session.js';
 import { launch, runDir } from '../src/launch.js';
@@ -156,7 +156,7 @@ test('[R6][E11] the session gets the built command line, the workspace as cwd, a
   t.after(L.cleanup);
   const out = L.launch();
   assert.equal(out.status, 0, `${out.stdout}${out.stderr}`); // the fake exits 99 if stdin never reaches EOF
-  assert.deepEqual(L.fake.record().argv, buildSessionArgs({ model: MODEL, prompt: PROMPT, usd: 10, timeOnly: false }));
+  assert.deepEqual(L.fake.record().argv, buildSessionArgs({ model: MODEL, prompt: expectedPrompt(L), usd: 10, timeOnly: false }));
 });
 
 test('[R7][E12] the session sees HOME, USER and PATH, and none of the caller secrets', (t) => {
