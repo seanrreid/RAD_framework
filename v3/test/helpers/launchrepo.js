@@ -21,9 +21,13 @@ export const RUN_CONFIG = Object.freeze({
   }),
   timeOnly: false,
   runsRoot: '/tmp/rad-m4a-unused-runs-root',
+  retries: 2,
 });
 
-export const init = (model = MODEL) => ({ type: 'system', subtype: 'init', model, tools: ['Bash', 'Edit', 'Read', 'Write'] });
+export const SESSION_ID = 'sess-test-1';
+export const init = (model = MODEL, session_id = SESSION_ID) => ({
+  type: 'system', subtype: 'init', model, session_id, tools: ['Bash', 'Edit', 'Read', 'Write'],
+});
 export const assistant = (usage = {}, model = MODEL) => ({
   type: 'assistant',
   message: { model, content: [{ type: 'text', text: 'ok' }], usage: {
@@ -36,19 +40,26 @@ export const GOOD_STREAM = [init(), assistant({ input_tokens: 2, output_tokens: 
   assistant({ input_tokens: 3, output_tokens: 4, cache_read_input_tokens: 50 }), result()];
 
 // The fake session. A scenario is either the simple M4a shape (lines, exit, sleepMs, child, checkLog) or a
-// list of `steps` run in order: { print: [events] } { sleep: ms } { rad: [args] } { log: text } { exit: code }.
+// list of `steps` run in order: { print: [events] } { sleep: ms } { rad: [args] } { log: text } { write: {path: text} }
+// { exit: code }. `invocations: [scenario, ...]` picks one scenario per call (the last repeats), for retries.
 const FAKE_SOURCE = (execPath) => `#!${execPath}
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const dir = __dirname;
-const sc = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
+const callsPath = path.join(dir, 'calls.log');
+const idx = fs.existsSync(callsPath) ? fs.readFileSync(callsPath, 'utf8').split('\\n').filter(Boolean).length : 0;
+const all = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
+const sc = all.invocations ? { radBin: all.radBin, ...all.invocations[Math.min(idx, all.invocations.length - 1)] } : all;
 const recordPath = path.join(dir, 'record.json');
 const record = { argv: process.argv.slice(2), env: process.env, cwd: process.cwd(), radCalls: [] };
 const meterFile = process.env.RAD_RUN_DIR && path.join(process.env.RAD_RUN_DIR, 'meter.json');
 if (meterFile && fs.existsSync(meterFile)) record.meterAtStart = fs.readFileSync(meterFile, 'utf8');
 if (sc.checkLog && fs.existsSync(sc.checkLog)) record.logAtStart = fs.readFileSync(sc.checkLog, 'utf8');
-const save = () => fs.writeFileSync(recordPath, JSON.stringify(record));
+const save = () => {
+  fs.writeFileSync(recordPath, JSON.stringify(record));
+  fs.writeFileSync(path.join(dir, 'record-' + idx + '.json'), JSON.stringify(record));
+};
 save();
-fs.appendFileSync(path.join(dir, 'calls.log'), 'call\\n');
+fs.appendFileSync(callsPath, 'call\\n');
 const out = (l) => process.stdout.write((typeof l === 'string' ? l : JSON.stringify(l)) + '\\n');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function startChild() {
@@ -65,6 +76,10 @@ async function runSteps() {
       save();
     }
     if (st.log !== undefined) fs.writeFileSync(path.join(process.env.RAD_RUN_DIR, 'decision-log.md'), st.log);
+    for (const [rel, text] of Object.entries(st.write || {})) {
+      fs.mkdirSync(path.dirname(path.resolve(rel)), { recursive: true });
+      fs.writeFileSync(path.resolve(rel), text);
+    }
     if (st.exit !== undefined) process.exit(st.exit);
   }
   process.exit(0);
@@ -92,6 +107,7 @@ export function makeFakeClaude(scenario = {}) {
     dir, path,
     setScenario(next) { writeFileSync(join(dir, 'scenario.json'), JSON.stringify({ radBin: RAD_BIN, ...next })); },
     record: () => JSON.parse(readFileSync(join(dir, 'record.json'), 'utf8')),
+    recordAt: (i) => JSON.parse(readFileSync(join(dir, `record-${i}.json`), 'utf8')),
     calls: () => (existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8').split('\n').filter(Boolean).length : 0),
     childPid: () => (existsSync(join(dir, 'child.pid')) ? Number(readFileSync(join(dir, 'child.pid'), 'utf8')) : null),
   };
@@ -131,12 +147,13 @@ export function launchRepo({ scenario = { lines: GOOD_STREAM }, config = {}, run
   }
   const args = (extra = []) => ['launch', '--spec', SPEC, '--prompt-file', promptFile, '--config', configPath, ...extra];
   const launch = (extra = [], opts = {}) => r.run(args(extra), opts);
+  const loop = (extra = [], opts = {}) => r.run(['run', ...args(extra).slice(1)], opts);
   const cleanup = () => {
     r.cleanup();
     rmSync(fake.dir, { recursive: true, force: true });
     rmSync(runsRoot, { recursive: true, force: true });
   };
-  const self = { ...r, cleanup, fake, runsRoot, configPath, promptFile, runStart, runId: runStart?.runId, args, launch };
+  const self = { ...r, cleanup, fake, runsRoot, configPath, promptFile, runStart, runId: runStart?.runId, args, launch, loop };
   self.dir = () => runDir(r.repo.dir, self.runId, runsRoot);
   return self;
 }

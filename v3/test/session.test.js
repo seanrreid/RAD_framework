@@ -13,7 +13,7 @@ test('[R6][E11] the command line is exactly the specified flags, in order', () =
   assert.deepEqual(buildSessionArgs({ model: 'm-1', prompt: 'do the thing', usd: 2.5, timeOnly: false }), [
     '-p', 'do the thing', '--model', 'm-1', '--output-format', 'stream-json', '--verbose', '--restricted',
     '--tools', TOOLS, '--allowedTools', TOOLS, '--strict-mcp-config', '--disable-slash-commands',
-    '--no-session-persistence', '--max-budget-usd', '2.5',
+    '--max-budget-usd', '2.5',
   ]);
 });
 

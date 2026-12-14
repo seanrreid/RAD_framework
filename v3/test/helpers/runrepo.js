@@ -27,13 +27,15 @@ export function runCli(cwd, args, { env = {}, tmp } = {}) {
  * @param {object} [o]
  * @param {object} [o.specOpts]  passed to specText; checks default to one red check
  * @param {string} [o.text]      full spec text, replacing specText
+ * @param {Record<string,string>} [o.files]  extra files committed with the spec
  */
-export function runRepo({ specOpts = {}, text } = {}) {
+export function runRepo({ specOpts = {}, text, files = {} } = {}) {
   const repo = makeRepo();
   const tmp = makeTmp('rad-m3-tmp-');
   repo.write('src/app.js', lines(3));
   repo.write('frozen/red.js', 'process.exit(1);\n');
   repo.write('frozen/ok.js', 'process.exit(0);\n');
+  for (const [path, content] of Object.entries(files)) repo.write(path, content);
   repo.write(SPEC, text ?? specText({ checks: [RED_CHECK], ...specOpts }));
   repo.commit('spec');
   const run = (args, opts = {}) => runCli(repo.dir, args, { tmp, ...opts });
