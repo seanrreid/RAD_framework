@@ -1,7 +1,7 @@
 // M4a runner config, Budget lint and ceilings (M4a R1, R2, R3; PRD R13).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, chmodSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, chmodSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { makeTmp } from './helpers/gitrepo.js';
@@ -9,7 +9,7 @@ import { specText } from './helpers/spec.js';
 import { RUN_CONFIG } from './helpers/launchrepo.js';
 import { parseSpec } from '../src/spec.js';
 import { lintStatic } from '../src/lint-static.js';
-import { loadRunConfig } from '../src/run-config.js';
+import { loadRunConfig, DEFAULT_RUN_CONFIG_PATH } from '../src/run-config.js';
 import { resolveCeilings } from '../src/ceilings.js';
 
 const SMALL_SCOPE = 'src/app.js'; // an explicit file, so the computed size is `small`
@@ -36,10 +36,11 @@ test('[R1] a complete config loads and returns its values', () => {
   assert.equal(c.timeOnly, false);
 });
 
-test('[R1] the shipped v3/run.config.json loads and names a model', () => {
-  const c = loadRunConfig();
+test('[R1] the shipped v3/run.config.json is valid apart from where claude is installed on this machine', () => {
+  const shipped = JSON.parse(readFileSync(DEFAULT_RUN_CONFIG_PATH, 'utf8'));
+  assert.ok(shipped.claudePath.startsWith('/'), 'claudePath must be absolute');
+  const c = loadRunConfig(configFile(() => ({ ...shipped, claudePath: process.execPath })));
   assert.ok(c.model.length > 0);
-  assert.ok(c.claudePath.startsWith('/'));
   assert.ok(c.runsRoot.startsWith('/'), `runsRoot ${c.runsRoot}`);
   assert.equal(c.runsRoot.split('/').includes('.git'), false);
 });
