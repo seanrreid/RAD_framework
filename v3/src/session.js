@@ -9,10 +9,10 @@ const ENV_ALLOW_LIST = ['PATH', 'HOME', 'USER', 'TMPDIR', 'LANG', 'LC_ALL', 'TER
  * Arguments after the executable. `--max-budget-usd` is left out when only wall-clock is enforced. With a
  * `resumeId` the session continues that one (M4c-1 R2); persistence is on so there is something to resume.
  */
-export function buildSessionArgs({ model, prompt, usd, timeOnly, resumeId }) {
+export function buildSessionArgs({ model, prompt, usd, timeOnly, resumeId, tools = SESSION_TOOLS }) {
   return [
     '-p', prompt, ...(resumeId ? ['--resume', resumeId] : []), '--model', model, '--output-format', 'stream-json', '--verbose', '--restricted',
-    '--tools', SESSION_TOOLS, '--allowedTools', SESSION_TOOLS, '--strict-mcp-config', '--disable-slash-commands',
+    '--tools', tools, '--allowedTools', tools, '--strict-mcp-config', '--disable-slash-commands',
     ...(timeOnly ? [] : ['--max-budget-usd', String(usd)]),
   ];
 }

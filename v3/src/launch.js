@@ -92,7 +92,7 @@ function readBlocked(file) {
  * Run the session to its end, to the wall-clock ceiling, or to a blocked exit, reading its output line by
  * line as it arrives through `onLine`. Resolves with what was observed.
  */
-function watch({ command, args, cwd, env, ceilingMs, blockedFile, onLine }) {
+export function watch({ command, args, cwd, env, ceilingMs, blockedFile, onLine }) {
   return new Promise((resolveWatch) => {
     const started = Date.now();
     const out = [];

@@ -8,6 +8,7 @@ import { runLoop } from './loop.js';
 import { loadQueueCap } from './run-config.js';
 import { openRuns, discardRun } from './queue.js';
 import { landRun } from './land.js';
+import { draft } from './draft.js';
 
 export const EXIT_OK = 0;
 export const EXIT_REFUSED = 1;
@@ -21,9 +22,11 @@ const USAGE = [
   '       rad-run queue [--config <file>]',
   '       rad-run discard --spec <path> --run <id> [--reason <text>]',
   '       rad-run land --spec <path> --run <id> [--config <file>]',
+  '       rad-run draft --idea <text> [--spec <path>] [--config <file>]',
+  '       rad-run draft --draft <id> --answer <text> [--config <file>]',
 ].join('\n');
 const showQueue = ({ repo, config }) => ({ ok: true, event: { cap: loadQueueCap(config), open: openRuns(repo) } });
-const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun, land: landRun };
+const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun, land: landRun, draft };
 const FLAGS = {
   approve: { '--spec': 'spec', '--ref': 'ref' },
   start: { '--spec': 'spec', '--ref': 'ref', '--config': 'config' },
@@ -32,7 +35,15 @@ const FLAGS = {
   queue: { '--config': 'config' },
   discard: { '--spec': 'spec', '--run': 'run', '--reason': 'reason' },
   land: { '--spec': 'spec', '--run': 'run', '--config': 'config' },
+  draft: { '--idea': 'idea', '--spec': 'spec', '--config': 'config', '--draft': 'draftId', '--answer': 'answer' },
 };
+
+/** Usage rules for `draft`: either --idea, or --draft with --answer. */
+function draftUsage(opts) {
+  if (opts.draftId !== undefined) return opts.answer === undefined || opts.idea !== undefined ? { error: '--draft takes --answer and no --idea' } : null;
+  if (opts.answer !== undefined) return { error: '--answer needs --draft' };
+  return typeof opts.idea === 'string' && opts.idea.trim() !== '' ? null : { error: '--idea is required and must not be empty' };
+}
 
 /** Parse argv into { command, opts } or { error }. Unknown flags and missing values are errors. */
 export function parseArgs(argv) {
@@ -44,8 +55,10 @@ export function parseArgs(argv) {
     if (!key) return { error: `unexpected argument ${rest[i]}` };
     const value = rest[++i];
     if (value === undefined || value.startsWith('--')) return { error: `${rest[i - 1]} requires a value` };
+    if (Object.hasOwn(opts, key)) return { error: `${rest[i - 1]} was given twice` };
     opts[key] = value;
   }
+  if (command === 'draft') return draftUsage(opts) ?? { command, opts };
   if (command !== 'queue' && (typeof opts.spec !== 'string' || opts.spec.trim() === '')) return { error: '--spec is required' };
   if ((command === 'discard' || command === 'land') && !opts.run) return { error: '--run is required' };
   if ((command === 'launch' || command === 'run') && !opts.promptFile) return { error: '--prompt-file is required' };
@@ -56,6 +69,7 @@ export function parseArgs(argv) {
 function exitFor(result) {
   if (!result.ok) return EXIT_REFUSED;
   const { event } = result;
+  if (event.status) return event.status === 'question' || (event.status === 'drafted' && event.lint.length === 0) ? EXIT_OK : EXIT_REFUSED;
   if (event.type === 'run-end') return event.result === 'delivered' ? EXIT_OK : EXIT_REFUSED;
   return event.type === 'session-end' && event.outcome !== 'completed' ? EXIT_REFUSED : EXIT_OK;
 }

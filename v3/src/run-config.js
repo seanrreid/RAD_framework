@@ -97,3 +97,18 @@ export function loadRunsRoot(path = DEFAULT_RUN_CONFIG_PATH) {
   if (!isObject(config)) configError('top level must be an object');
   return resolveRunsRoot(config.runsRoot);
 }
+
+/** What drafting needs (M5c R10): the session settings and the draft ceiling, nothing about runs. */
+export function loadDraftConfig(path = DEFAULT_RUN_CONFIG_PATH) {
+  const config = readJson(path);
+  if (!isObject(config)) configError('top level must be an object');
+  checkClaudePath(config.claudePath);
+  if (typeof config.model !== 'string' || config.model.trim() === '') configError('model must be a non-empty string');
+  if (typeof config.timeOnly !== 'boolean') configError('timeOnly must be true or false');
+  const { draft } = config;
+  if (!isObject(draft)) configError('draft must be an object with usd and minutes');
+  for (const key of ['usd', 'minutes']) {
+    if (typeof draft[key] !== 'number' || !Number.isFinite(draft[key]) || draft[key] <= 0) configError(`draft.${key} must be a positive number`);
+  }
+  return { claudePath: config.claudePath, model: config.model, timeOnly: config.timeOnly, runsRoot: resolveRunsRoot(config.runsRoot), draft: { usd: draft.usd, minutes: draft.minutes } };
+}

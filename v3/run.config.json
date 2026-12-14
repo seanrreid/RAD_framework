@@ -9,5 +9,6 @@
   "timeOnly": false,
   "retries": 2,
   "queueCap": 2,
-  "runsRoot": "~/.rad-v3/runs"
+  "runsRoot": "~/.rad-v3/runs",
+  "draft": { "usd": 2, "minutes": 15 }
 }
