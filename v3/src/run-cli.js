@@ -9,6 +9,7 @@ import { loadQueueCap } from './run-config.js';
 import { openRuns, discardRun } from './queue.js';
 import { landRun } from './land.js';
 import { draft } from './draft.js';
+import { cleanRuns } from './clean.js';
 
 export const EXIT_OK = 0;
 export const EXIT_REFUSED = 1;
@@ -24,9 +25,10 @@ const USAGE = [
   '       rad-run land --spec <path> --run <id> [--config <file>]',
   '       rad-run draft --idea <text> [--spec <path>] [--config <file>]',
   '       rad-run draft --draft <id> --answer <text> [--config <file>]',
+  '       rad-run clean [--config <file>]',
 ].join('\n');
 const showQueue = ({ repo, config }) => ({ ok: true, event: { cap: loadQueueCap(config), open: openRuns(repo) } });
-const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun, land: landRun, draft };
+const COMMANDS = { approve, start, launch, run: runLoop, queue: showQueue, discard: discardRun, land: landRun, draft, clean: cleanRuns };
 const FLAGS = {
   approve: { '--spec': 'spec', '--ref': 'ref' },
   start: { '--spec': 'spec', '--ref': 'ref', '--config': 'config' },
@@ -35,6 +37,7 @@ const FLAGS = {
   queue: { '--config': 'config' },
   discard: { '--spec': 'spec', '--run': 'run', '--reason': 'reason' },
   land: { '--spec': 'spec', '--run': 'run', '--config': 'config' },
+  clean: { '--config': 'config' },
   draft: { '--idea': 'idea', '--spec': 'spec', '--config': 'config', '--draft': 'draftId', '--answer': 'answer' },
 };
 
@@ -59,7 +62,7 @@ export function parseArgs(argv) {
     opts[key] = value;
   }
   if (command === 'draft') return draftUsage(opts) ?? { command, opts };
-  if (command !== 'queue' && (typeof opts.spec !== 'string' || opts.spec.trim() === '')) return { error: '--spec is required' };
+  if (command !== 'queue' && command !== 'clean' && (typeof opts.spec !== 'string' || opts.spec.trim() === '')) return { error: '--spec is required' };
   if ((command === 'discard' || command === 'land') && !opts.run) return { error: '--run is required' };
   if ((command === 'launch' || command === 'run') && !opts.promptFile) return { error: '--prompt-file is required' };
   return { command, opts };
