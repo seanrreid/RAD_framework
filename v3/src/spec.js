@@ -16,6 +16,17 @@ const NA_RE = /^N\/A\s+\{([\w-]+)\}:\s*(.*)$/;
 const CHECK_RE = /^(C\d+)\s+\[([^\]]*)\]:\s*(.*)$/;
 const BASELINE_RE = /^\s+Baseline:\s*green\b[\s:,;-]*(.*)$/;
 const TAG_RE = /^\{([\w-]+)\}\s*/;
+
+/** All consecutive category tags at the very start of edge case text. */
+function leadingTags(text) {
+  const tags = [];
+  let rest = text;
+  for (let t = TAG_RE.exec(rest); t; t = TAG_RE.exec(rest)) {
+    if (!tags.includes(t[1])) tags.push(t[1]);
+    rest = rest.slice(t[0].length);
+  }
+  return tags;
+}
 const TRAILING_COMMENT_RE = /\s+#(\s.*)?$/;
 const CONTINUATION_RE = /^\s+\S/;
 
@@ -60,7 +71,7 @@ function addCheck(parse, m, lineNo) {
 
 function addEdgeCase(parse, m, lineNo) {
   const tag = TAG_RE.exec(m[2]);
-  parse.edgeCases.push({ id: m[1], text: m[2], category: tag ? tag[1] : null, line: lineNo });
+  parse.edgeCases.push({ id: m[1], text: m[2], category: tag ? tag[1] : null, categories: leadingTags(m[2]), line: lineNo });
 }
 
 /** Handle one body line inside the named section; returns the item it started (for continuation) or null. */

@@ -119,7 +119,7 @@ export function lintCategories(parse) {
   const line = sectionLine(parse, 'Edge cases');
   const failures = [];
   for (const category of EDGE_CATEGORIES) {
-    if (parse.edgeCases.some((e) => e.category === category)) continue;
+    if (parse.edgeCases.some((e) => (e.categories || [e.category]).includes(category))) continue;
     const na = parse.naLines.find((n) => n.category === category);
     if (na && na.reason !== '') continue;
     const detail = na ? `its N/A {${category}} line has no reason` : `no tagged edge case and no "N/A {${category}}: <reason>" line`;
