@@ -6,6 +6,7 @@ import { git } from './git.js';
 import { CHECK_TIMEOUT_MS } from './exec.js';
 
 export const SETUP_PATH = '.rad/check-setup.json';
+const OUTPUT_TAIL_CHARS = 600;
 const NO_EXIT = -1; // killed by timeout or failed to spawn
 
 const invalid = (why) => ({ ok: false, detail: `${SETUP_PATH} is not usable: ${why}` });
@@ -48,7 +49,9 @@ export function runSetup(setup, { cwd, env, timeoutMs = CHECK_TIMEOUT_MS }) {
     const r = spawnSync('sh', ['-c', command], { cwd, env, timeout: timeoutMs, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const exit = typeof r.status === 'number' ? r.status : NO_EXIT;
     if (exit !== 0) {
-      return { reason: 'setup-failed', command, exit, detail: `setup command ${JSON.stringify(command)} failed with exit ${exit} (${SETUP_PATH})` };
+      const output = `${r.stdout || ''}${r.stderr || ''}`.slice(-OUTPUT_TAIL_CHARS);
+      const base = `setup command "${command}" failed with exit ${exit} (${SETUP_PATH})`;
+      return { reason: 'setup-failed', command, exit, output, detail: output ? `${base}\n${output}` : base };
     }
   }
   return null;
