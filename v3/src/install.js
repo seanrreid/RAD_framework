@@ -14,49 +14,35 @@ const SKILL = '.claude/skills/rad/SKILL.md';
 const MANIFEST = '.rad/v3/installed.json';
 const USAGE = 'usage: rad-install --dir <target git repository>';
 
-const SKILL_TEXT = `---
-name: rad
-description: "Draft a RAD v3 spec and red tests from a one-line idea. Runs the draft command, relays its single question to the user, and reports the result. Drafting only; never approves, starts, runs or lands anything."
----
+const SKILL_SOURCE = '.rad/skills/rad/SKILL.md';
 
-# /rad: draft a spec from one idea
-
-The user's idea: $ARGUMENTS
-
-Draft a spec and red tests for the idea above, using the draft command. Do nothing beyond drafting.
-
-## Steps
-
-### 1. Get the idea
-
-If the idea above is empty (no idea was given), ask the user for one idea in a single line and stop. Do not run the command without an idea.
-
-### 2. Run the draft
-
-From the repository root, run \`.rad/v3/bin/rad-run draft --idea "<the user's text>"\`, quoting the text safely. Read the JSON it prints.
-
-### 3. If the result is a question
-
-The draft asks exactly one question. Put the question to the user word for word, exactly as returned. Do not answer it yourself and do not guess an answer. Wait for the user's reply, then run:
-
-\`.rad/v3/bin/rad-run draft --draft <id> --answer "<the user's reply>"\`
-
-using the \`<id>\` from the result. Do not ask any other question: there is one question, and no second or further question from you.
-
-## Reporting each result
-
-- \`drafted\`: give the spec path and the files written. Print any lint problems verbatim, in full. Say that the files are uncommitted in the working tree, for the maintainer to read.
-- \`out-of-bounds\`: name the paths the draft tried to write outside its bounds. Nothing was copied.
-- \`exists\`: name the paths that already exist. Nothing was overwritten.
-- \`second-question\`: the draft asked a second question, which is refused. Say so, quote it as returned, and stop. Do not answer it.
-- A stopped draft (\`timeout\`, \`over-budget\` and the like): say how it stopped and list the partial files left behind.
-
-## Rules
-
-- Drafting is all this skill does. Approving, starting, running and landing a spec are the maintainer's own steps, never the agent's. Do not do them, and do not offer to.
-- Do not stage or save the drafted files in version control; leave them in the working tree.
-- Do not answer the draft's question on the user's behalf.
-`;
+/** Build the installed Claude skill from this repository's skill source. */
+function buildSkill() {
+  const missing = () => new Refusal(`refusing, nothing changed: the skill source ${SKILL_SOURCE} is missing or unusable`);
+  const abs = join(SOURCE_ROOT, SKILL_SOURCE);
+  let text;
+  try {
+    if (!statSync(abs).isFile()) throw missing();
+    text = readFileSync(abs, 'utf8');
+  } catch {
+    throw missing();
+  }
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
+  if (!text.trim() || !m) throw missing();
+  const lines = m[1].split(/\r?\n/);
+  const field = (key) => {
+    const i = lines.findIndex((l) => l.startsWith(`${key}:`));
+    if (i === -1) return null;
+    const parts = [lines[i].slice(key.length + 1).trim()];
+    for (let j = i + 1; j < lines.length && /^\s/.test(lines[j]); j++) parts.push(lines[j].trim());
+    return parts.join(' ').replace(/^[>|][+-]?\s*/, '').replace(/\s+/g, ' ').trim().replace(/^"(.*)"$/, '$1');
+  };
+  const name = field('name');
+  const description = field('description');
+  if (!name || !description) throw missing();
+  const body = m[2].replace(/^\s+/, '').replaceAll('{{args}}', '$ARGUMENTS').replace(/(?<!\.rad\/)v3\/bin\//g, '.rad/v3/bin/');
+  return `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}`;
+}
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
@@ -81,7 +67,7 @@ function shippedFiles() {
   };
   for (const d of RUNTIME_DIRS) if (existsSync(join(V3, d))) walk(join(V3, d)).forEach(add);
   for (const f of RUNTIME_FILES) add(join(V3, f));
-  files.set(SKILL, { content: Buffer.from(SKILL_TEXT), mode: 0o644 });
+  files.set(SKILL, { content: Buffer.from(buildSkill()), mode: 0o644 });
   return files;
 }
 
