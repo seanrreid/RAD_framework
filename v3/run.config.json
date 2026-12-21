@@ -1,5 +1,5 @@
 {
-  "claudePath": "/opt/homebrew/bin/claude",
+  "claudePath": "~/.local/bin/claude",
   "model": "claude-sonnet-5-5",
   "ceilings": {
     "small": { "usd": 2, "minutes": 10 },

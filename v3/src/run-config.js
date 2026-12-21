@@ -36,14 +36,18 @@ function checkQueueCap(value) {
   return value;
 }
 
-function checkClaudePath(value) {
-  if (typeof value !== 'string' || !isAbsolute(value)) return configError('claudePath must be an absolute path');
+/** Expand a leading `~/`, require an executable regular file; returns the absolute path. */
+function resolveClaudePath(value) {
+  if (typeof value !== 'string' || value === '') return configError('claudePath must be a non-empty path string');
+  const path = value.startsWith('~/') ? join(homedir(), value.slice(2)) : value;
+  if (!isAbsolute(path)) return configError('claudePath must be an absolute path (or start with ~/)');
   try {
-    accessSync(value, constants.X_OK);
-    if (!statSync(value).isFile()) throw new Error('not a file');
+    accessSync(path, constants.X_OK);
+    if (!statSync(path).isFile()) throw new Error('not a file');
   } catch {
-    configError(`claudePath ${value} is not an executable file`);
+    configError(`claudePath ${path} is not an executable file`);
   }
+  return path;
 }
 
 const GIT_DIR = '.git';
@@ -75,13 +79,13 @@ function checkCeilings(ceilings) {
 export function loadRunConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   const config = readJson(path);
   if (!isObject(config)) configError('top level must be an object');
-  checkClaudePath(config.claudePath);
+  const claudePath = resolveClaudePath(config.claudePath);
   if (typeof config.model !== 'string' || config.model.trim() === '') configError('model must be a non-empty string');
   checkCeilings(config.ceilings);
   if (typeof config.timeOnly !== 'boolean') configError('timeOnly must be true or false');
   if (!Number.isInteger(config.retries) || config.retries < 0) configError('retries must be a non-negative integer');
   checkQueueCap(config.queueCap);
-  return { ...config, runsRoot: resolveRunsRoot(config.runsRoot) };
+  return { ...config, claudePath, runsRoot: resolveRunsRoot(config.runsRoot) };
 }
 
 /** Only the review-queue cap, so `start` and `queue` do not need Claude installed. */
@@ -102,7 +106,7 @@ export function loadRunsRoot(path = DEFAULT_RUN_CONFIG_PATH) {
 export function loadDraftConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   const config = readJson(path);
   if (!isObject(config)) configError('top level must be an object');
-  checkClaudePath(config.claudePath);
+  const claudePath = resolveClaudePath(config.claudePath);
   if (typeof config.model !== 'string' || config.model.trim() === '') configError('model must be a non-empty string');
   if (typeof config.timeOnly !== 'boolean') configError('timeOnly must be true or false');
   const { draft } = config;
@@ -110,5 +114,5 @@ export function loadDraftConfig(path = DEFAULT_RUN_CONFIG_PATH) {
   for (const key of ['usd', 'minutes']) {
     if (typeof draft[key] !== 'number' || !Number.isFinite(draft[key]) || draft[key] <= 0) configError(`draft.${key} must be a positive number`);
   }
-  return { claudePath: config.claudePath, model: config.model, timeOnly: config.timeOnly, runsRoot: resolveRunsRoot(config.runsRoot), draft: { usd: draft.usd, minutes: draft.minutes } };
+  return { claudePath, model: config.model, timeOnly: config.timeOnly, runsRoot: resolveRunsRoot(config.runsRoot), draft: { usd: draft.usd, minutes: draft.minutes } };
 }

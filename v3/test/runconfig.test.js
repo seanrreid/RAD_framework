@@ -38,7 +38,7 @@ test('[R1] a complete config loads and returns its values', () => {
 
 test('[R1] the shipped v3/run.config.json is valid apart from where claude is installed on this machine', () => {
   const shipped = JSON.parse(readFileSync(DEFAULT_RUN_CONFIG_PATH, 'utf8'));
-  assert.ok(shipped.claudePath.startsWith('/'), 'claudePath must be absolute');
+  assert.ok(shipped.claudePath.startsWith('/') || shipped.claudePath.startsWith('~/'), 'claudePath must be absolute or start with ~/');
   const c = loadRunConfig(configFile(() => ({ ...shipped, claudePath: process.execPath })));
   assert.ok(c.model.length > 0);
   assert.ok(c.runsRoot.startsWith('/'), `runsRoot ${c.runsRoot}`);
