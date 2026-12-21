@@ -13,9 +13,15 @@ export const GREEN_CHECK = 'node frozen/ok.js';
 const CLEAN_GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
 /** Run `v3/bin/rad-run` in `cwd`. TMPDIR is a private dir so tests can see leftovers. */
+// Parent env minus RAD_RUN_DIR; tests that want it pass it via the env option.
+function inheritedEnv() {
+  const { RAD_RUN_DIR: _drop, ...rest } = process.env;
+  return rest;
+}
+
 export function runCli(cwd, args, { env = {}, tmp } = {}) {
   const r = spawnSync(process.execPath, [RUN_BIN, ...args], {
-    cwd, encoding: 'utf8', env: { ...process.env, ...CLEAN_GIT, ...(tmp ? { TMPDIR: tmp } : {}), ...env },
+    cwd, encoding: 'utf8', env: { ...inheritedEnv(), ...CLEAN_GIT, ...(tmp ? { TMPDIR: tmp } : {}), ...env },
   });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch { json = null; }
