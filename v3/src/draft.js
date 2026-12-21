@@ -12,6 +12,7 @@ import { runDir, watch } from './launch.js';
 import { loadDraftConfig, DEFAULT_RUN_CONFIG_PATH } from './run-config.js';
 import { buildSessionArgs, sessionEnv, summarizeStream, classify } from './session.js';
 import { parseSpec } from './spec.js';
+import { runChecks } from './exec.js';
 import { lintStatic, listField } from './lint-static.js';
 import { normalisePath, coveredBy } from './paths.js';
 
@@ -86,6 +87,13 @@ function copyOut(top, work, paths) {
   }
 }
 
+/** Static lint of the drafted spec; when clean, the executing lint runs its checks in the draft's workspace. */
+function lintDrafted(top, work, spec) {
+  const parsed = parseSpec(readFileSync(join(top, spec), 'utf8'));
+  const problems = lintStatic(parsed);
+  return problems.length > 0 ? problems : runChecks(parsed, { cwd: work });
+}
+
 /** What to do with a finished (or stopped) session's files: refuse, or copy them and describe them. */
 function deliver({ top, work, spec, omitted, verdict, summary, draftId }) {
   const completed = verdict.outcome === 'completed';
@@ -95,7 +103,7 @@ function deliver({ top, work, spec, omitted, verdict, summary, draftId }) {
   const clash = allowed.filter((p) => existsSync(join(top, p)));
   if (clash.length > 0) return refuse('exists', `already in the repository, nothing copied: ${clash.join(', ')}`, { paths: clash });
   copyOut(top, work, allowed);
-  const lint = completed && hasSpec ? lintStatic(parseSpec(readFileSync(join(top, spec), 'utf8'))) : [];
+  const lint = completed && hasSpec ? lintDrafted(top, work, spec) : [];
   const status = completed ? 'drafted' : verdict.outcome;
   return { ok: true, event: { status, draftId, spec, files: allowed, lint, costUsd: summary.costUsd, message: verdict.message } };
 }
