@@ -2,6 +2,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { scrubbedEnv, makeThrowawayHome, CHECK_TIMEOUT_MS } from './exec.js';
+import { runSetup } from './setup.js';
 
 const TAIL_CHARS = 600;
 const NO_EXIT = -1; // killed by timeout or failed to spawn
@@ -13,12 +14,14 @@ const tail = (text) => (typeof text === 'string' ? text.slice(-TAIL_CHARS) : '')
  * @param {string} cwd  the temporary checkout
  * @returns {{ checks: Array<{id: string, exit: number}>, failures: Array<{reason: string, id: string, exit: number, detail: string}> }}
  */
-export function runSpecChecks(parse, cwd) {
+export function runSpecChecks(parse, cwd, setup) {
   const home = makeThrowawayHome();
   try {
     const env = scrubbedEnv({ home: home.dir });
     const checks = [];
     const failures = [];
+    const bad = setup ? runSetup(setup, { cwd, env }) : null;
+    if (bad) return { checks, failures: [bad] };
     for (const check of parse.checks) {
       const r = spawnSync('sh', ['-c', check.command], {
         cwd, env, timeout: CHECK_TIMEOUT_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,

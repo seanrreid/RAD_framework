@@ -12,7 +12,8 @@ import { runDir, watch } from './launch.js';
 import { loadDraftConfig, DEFAULT_RUN_CONFIG_PATH } from './run-config.js';
 import { buildSessionArgs, sessionEnv, summarizeStream, classify } from './session.js';
 import { parseSpec } from './spec.js';
-import { runChecks } from './exec.js';
+import { runChecks, scrubbedEnv, makeThrowawayHome } from './exec.js';
+import { readSetup, runSetup } from './setup.js';
 import { lintStatic, listField } from './lint-static.js';
 import { normalisePath, coveredBy } from './paths.js';
 
@@ -91,7 +92,16 @@ function copyOut(top, work, paths) {
 function lintDrafted(top, work, spec) {
   const parsed = parseSpec(readFileSync(join(top, spec), 'utf8'));
   const problems = lintStatic(parsed);
-  return problems.length > 0 ? problems : runChecks(parsed, { cwd: work });
+  if (problems.length > 0) return problems;
+  const home = makeThrowawayHome();
+  try {
+    const env = scrubbedEnv({ home: home.dir });
+    const bad = runSetup(readSetup(top, 'HEAD'), { cwd: work, env });
+    if (bad) return [{ line: 0, rule: 'setup-failed', message: bad.detail }];
+    return runChecks(parsed, { cwd: work, env });
+  } finally {
+    home.cleanup();
+  }
 }
 
 /** What to do with a finished (or stopped) session's files: refuse, or copy them and describe them. */

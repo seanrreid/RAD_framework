@@ -8,6 +8,7 @@ import { reviewableLines } from './measure.js';
 import { scanWeakening } from './weaken.js';
 import { makeCheckout, restoreFrozen } from './checkout.js';
 import { runSpecChecks } from './checks.js';
+import { readSetup } from './setup.js';
 import { nameStatus } from './diff.js';
 import { git, resolveCommit } from './git.js';
 import { coveredBy, normalisePath } from './paths.js';
@@ -86,7 +87,7 @@ export function runGate({ repo, specPath, snapshot, head, configPath }) {
   const checkout = makeCheckout(repo, tip, base);
   try {
     result.tamper = restoreFrozen({ repo, work: checkout.dir, base, tip, frozen: lists.frozen });
-    const ran = runSpecChecks(parse, checkout.dir);
+    const ran = runSpecChecks(parse, checkout.dir, readSetup(repo, base));
     result.checks = ran.checks;
     result.failures.push(...ran.failures);
   } finally {

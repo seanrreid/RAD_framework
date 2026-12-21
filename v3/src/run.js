@@ -5,7 +5,8 @@ import { randomBytes } from 'node:crypto';
 import { git, GitError, resolveCommit } from './git.js';
 import { parseSpec } from './spec.js';
 import { lintStatic, computeSize } from './lint-static.js';
-import { runChecks } from './exec.js';
+import { runChecks, scrubbedEnv, makeThrowawayHome } from './exec.js';
+import { readSetup, runSetup } from './setup.js';
 import { makeCheckout } from './checkout.js';
 import { normalisePath } from './paths.js';
 import { specFingerprint } from './fingerprint.js';
@@ -61,7 +62,14 @@ function approvalProblem(events, fingerprint) {
 function executingStage(repo, commit, parse) {
   const checkout = makeCheckout(repo, commit, commit);
   try {
-    return runChecks(parse, { cwd: checkout.dir });
+    const home = makeThrowawayHome();
+    try {
+      const env = scrubbedEnv({ home: home.dir });
+      const bad = runSetup(readSetup(repo, commit), { cwd: checkout.dir, env });
+      return bad ? { setup: bad } : { red: runChecks(parse, { cwd: checkout.dir, env }) };
+    } finally {
+      home.cleanup();
+    }
   } finally {
     checkout.cleanup();
   }
@@ -82,7 +90,8 @@ export function start({ repo, spec: specPath, ref, config }) {
     if (problem) return { ok: false, reason: problem, detail: `no approval matches fingerprint ${fingerprint}` };
   }
   const red = executingStage(repo, commit, parse);
-  if (red.length > 0) return refuse('exec-lint', red);
+  if (red.setup) return { ok: false, reason: 'setup-failed', detail: red.setup.detail };
+  if (red.red.length > 0) return refuse('exec-lint', red.red);
   const runId = `run-${randomBytes(4).toString('hex')}`;
   return { ok: true, event: appendEvent(repo, path, { type: 'run-start', runId, spec: path, snapshot: commit, fingerprint, size }) };
 }
