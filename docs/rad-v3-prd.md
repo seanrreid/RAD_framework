@@ -423,3 +423,12 @@ Q19. Trunk safety. With no PR, nothing runs between the gate and main except wha
      DECIDED (M5b): `land` does not run the repo's CI lints. They are repository code, which landing must never
      run (R14). CI runs on every push to main, and the human reverts a bad landing. The CI push trigger shipped
      with M3.
+Q20. Model-driven sub-agents. R10 removes the Agent tool, so a run session cannot delegate. Removing
+     harness-run orchestration (waves, named agents) was the point of v3; taking away the model's own
+     ability to delegate is a separate choice. Congdon ("Agent Teams, Not (Just) Software Factories",
+     2026-12-19) argues that current models are trained to manage sub-agents, and that a harness that
+     forbids it gives up capability with each new model generation. Against that: a 100-400 line run
+     gains little from delegation, sub-agents cost money, and a session that delegates is harder to
+     meter and to reason about when it stops. Revisit after the first cold runs. A test would be to
+     allow the Agent tool on `normal` runs only and compare cost, turns and gate pass rate. The end gate
+     checks the result whatever the session does inside, so this changes cost, not safety.
