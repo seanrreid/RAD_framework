@@ -4,6 +4,8 @@
 import {
   isProtected, isManifest, isCiFile, isConfigFile, hasWildcard, coveredBy, normalisePath,
 } from './paths.js';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadGateConfig } from './config.js';
 import { loadRunConfig } from './run-config.js';
 import { parseBudget } from './budget-field.js';
@@ -315,6 +317,30 @@ export function lintEditsTests(parse) {
   });
 }
 
+function isExistingFile(root, entry) {
+  try {
+    return statSync(join(root, entry)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** R35: an existing test file in Scope must be declared under Edits-tests (unless Frozen). */
+export function lintEditsExistingTests(parse, options = {}) {
+  if (!parse || parse.ok === false) return [];
+  const root = options.root || process.cwd();
+  const candidates = listField(parse, 'Scope').filter((e) => !hasWildcard(e) && !e.endsWith('/') && normalisePath(e).ok && isExistingFile(root, e));
+  if (candidates.length === 0) return [];
+  const { config, error } = lintConfig(options);
+  if (error) return [];
+  const frozen = listField(parse, 'Frozen');
+  const declared = listField(parse, 'Edits-tests');
+  const line = fieldLine(parse, 'Scope');
+  return candidates
+    .filter((e) => coveredBy(e, config.testPaths) && !coveredBy(e, frozen) && !coveredBy(e, declared))
+    .map((e) => fail(line, 'R35', `Scope names existing test file "${e}" that is not listed under Edits-tests`));
+}
+
 /**
  * All static lints (R3, R4, R5, R29, plus Review budget and Edits-tests), ordered by line.
  * A parse failure returns just its failures. `options.config` overrides the gate config used
@@ -324,7 +350,7 @@ export function lintStatic(parse, options = {}) {
   if (!parse || parse.ok === false) return lintStructure(parse);
   const all = [
     ...lintStructure(parse), ...lintCategories(parse), ...lintSize(parse), ...lintFrozen(parse),
-    ...lintReviewBudget(parse, options), ...lintBudget(parse, options), ...lintEditsTests(parse),
+    ...lintReviewBudget(parse, options), ...lintBudget(parse, options), ...lintEditsTests(parse), ...lintEditsExistingTests(parse, options),
   ];
   return all.map((f, i) => ({ f, i })).sort((a, b) => a.f.line - b.f.line || a.i - b.i).map(({ f }) => f);
 }

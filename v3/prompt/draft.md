@@ -5,6 +5,7 @@ Idea: {{idea}}
 Write the spec to {{spec}}, following the template below, and write the failing tests it needs as new files.
 - You can read, search and write files, nothing else. Write only the spec and new test files; never change an existing file.
 - Write each file once, at its final path. Never create scratch or temporary files: any extra file makes the draft out-of-bounds.
+- Every existing test file you put in Scope must also be listed under `Edits-tests:`, otherwise the spec fails lint; test files that do not exist yet need no entry.
 - The spec's `Frozen:` list must cover every test file, helper and fixture its checks need.
 - Every check must fail before the change is made, and every rule needs at least one check.
 - Do not write a `Size:` line; it is computed. Write check commands plainly, never in backticks.
