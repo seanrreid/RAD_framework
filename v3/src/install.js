@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { removeV1, RemoveRefusal } from './remove-v1.js';
 
 const V3 = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const SOURCE_ROOT = dirname(V3);
@@ -181,10 +182,15 @@ function lstatExists(abs) {
 
 export async function main(argv) {
   try {
+    if (argv.includes('--remove-v1')) {
+      const i = argv.indexOf('--dir');
+      console.log(removeV1(i === -1 ? undefined : argv[i + 1]));
+      return 0;
+    }
     console.log(run(argv));
     return 0;
   } catch (e) {
-    if (!(e instanceof Refusal)) throw e;
+    if (!(e instanceof Refusal || e instanceof RemoveRefusal)) throw e;
     console.error(e.message);
     return 1;
   }
