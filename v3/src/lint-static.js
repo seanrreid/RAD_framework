@@ -254,6 +254,27 @@ export function lintFrozen(parse) {
   return failures;
 }
 
+const CD_STEP_RE = /(^|&&|\|\||[;|\n(])\s*cd(\s|$)/;
+
+/** A check command that changes directory is a drafting slip: checks run from the repository root. */
+export function lintCheckCd(parse) {
+  if (!parse || parse.ok === false) return [];
+  return parse.checks
+    .filter((check) => typeof check.command === 'string' && CD_STEP_RE.test(check.command))
+    .map((check) => fail(check.line, 'R1', `check ${check.id} contains a cd step; checks run from the repository root, so use repository-relative paths and no cd`));
+}
+
+/** A Scope entry listed in Frozen (or covered by a Frozen entry) can never be edited. */
+export function lintScopeFrozenOverlap(parse) {
+  if (!parse || parse.ok === false) return [];
+  const frozen = listField(parse, 'Frozen');
+  if (frozen.length === 0) return [];
+  const line = fieldLine(parse, 'Scope');
+  return listField(parse, 'Scope')
+    .filter((entry) => coveredBy(entry, frozen))
+    .map((entry) => fail(line, 'R2', `"${entry}" is in both Scope and Frozen; a frozen file can never be edited, so remove it from one`));
+}
+
 // ---- Review budget and Edits-tests lint (M2 R2, R3) ----
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
@@ -351,6 +372,7 @@ export function lintStatic(parse, options = {}) {
   const all = [
     ...lintStructure(parse), ...lintCategories(parse), ...lintSize(parse), ...lintFrozen(parse),
     ...lintReviewBudget(parse, options), ...lintBudget(parse, options), ...lintEditsTests(parse), ...lintEditsExistingTests(parse, options),
+    ...lintCheckCd(parse), ...lintScopeFrozenOverlap(parse),
   ];
   return all.map((f, i) => ({ f, i })).sort((a, b) => a.f.line - b.f.line || a.i - b.i).map(({ f }) => f);
 }

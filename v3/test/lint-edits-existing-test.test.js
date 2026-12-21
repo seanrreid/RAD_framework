@@ -72,9 +72,11 @@ test('[R2] a test file that does not exist yet needs no declaration', () => {
   assert.equal(r.status, 0, r.out);
 });
 
-test('[R2] an existing test file covered by Frozen is excluded', () => {
+test('[R2] an existing test file in both Scope and Frozen fails only as an overlap, not as undeclared', () => {
   const r = lint([TEST_FILE], specText({ scope: TEST_FILE, frozen: `frozen/**, ${TEST_FILE}` }));
-  assert.equal(r.status, 0, r.out);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /both Scope and Frozen/);
+  assert.doesNotMatch(r.out, /not listed under Edits-tests/);
 });
 
 test('[R2] an existing file that testPaths do not cover needs no declaration', () => {
