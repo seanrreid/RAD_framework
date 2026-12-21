@@ -124,6 +124,7 @@ async function attemptsLoop(ctx, { gateConfig, env }) {
 export async function runLoop(opts) {
   const prep = prepareRun(opts);
   if (!prep.ok) return prep;
+  if (prep.ended) return { ok: true, event: prep.ended };
   const { ctx } = prep;
   let outcome;
   try {

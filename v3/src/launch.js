@@ -13,6 +13,8 @@ import { loadRunConfig, DEFAULT_RUN_CONFIG_PATH } from './run-config.js';
 import { resolveCeilings } from './ceilings.js';
 import { buildSessionArgs, sessionEnv, summarizeStream, createStreamTracker, classify } from './session.js';
 import { loadRuntimePrompt, loadBannedPhrases, checkRuntimePrompt, renderRuntimePrompt, composePrompt } from './prompt.js';
+import { readSetup, runSetup } from './setup.js';
+import { scrubbedEnv, makeThrowawayHome } from './exec.js';
 import { decisionLogPath, decisionLogBytes } from './decision-log.js';
 
 const ADAPTER = 'claude';
@@ -150,6 +152,18 @@ function endEvent(runId, attempt, watched, summary, verdict) {
 const ZERO_TOKENS = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 };
 const addTokens = (a, b) => Object.fromEntries(Object.keys(ZERO_TOKENS).map((k) => [k, a[k] + b[k]]));
 
+/** Run the snapshot's check setup in the workspace, scrubbed env and throwaway HOME. Null when it passes or is absent. */
+function runWorkspaceSetup(repo, run, work) {
+  const setup = readSetup(repo, run.snapshot);
+  if (setup.ok && setup.commands.length === 0) return null;
+  const home = makeThrowawayHome();
+  try {
+    return runSetup(setup, { cwd: work, env: scrubbedEnv({ home: home.dir }) });
+  } finally {
+    home.cleanup();
+  }
+}
+
 /**
  * Everything a run needs before its first session: config, task, the run's `run-start`, ceilings, the isolated
  * workspace, the first meter file and the `session-start` event. Returns a refusal or `{ ok: true, ctx }`.
@@ -169,6 +183,13 @@ export function prepareRun({ repo, spec, promptFile, run: runId, config: configP
   const work = join(dir, 'work');
   const sessionPrompt = buildSessionPrompt({ dir, work, spec: run.spec, task });
   createWorkspace(repo, dir, run);
+  const bad = runWorkspaceSetup(repo, run, work);
+  if (bad) {
+    const event = appendEvent(repo, run.spec, {
+      type: 'run-end', runId: run.runId, result: 'setup-failed', reason: bad.detail, attempts: 0, head: null,
+    });
+    return { ok: true, ended: event };
+  }
   const ghConfigDir = join(dir, 'gh-empty');
   mkdirSync(ghConfigDir, { recursive: true });
   const ctx = {
@@ -230,6 +251,7 @@ export async function invokeSession(ctx, { attempt, prompt, resumeId = null, usd
 export async function launch(opts) {
   const prep = prepareRun(opts);
   if (!prep.ok) return prep;
+  if (prep.ended) return { ok: true, event: prep.ended };
   const { ctx } = prep;
   const { event } = await invokeSession(ctx, {
     attempt: 1, prompt: ctx.sessionPrompt, usd: ctx.ceilings.usd, ceilingMs: ctx.ceilingMs, env: opts.env,
