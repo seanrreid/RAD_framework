@@ -2,9 +2,9 @@
   "claudePath": "~/.local/bin/claude",
   "model": "claude-sonnet-5-5",
   "ceilings": {
-    "small": { "usd": 2, "minutes": 10 },
-    "normal": { "usd": 10, "minutes": 90 },
-    "hardCap": { "usd": 30, "minutes": 180 }
+    "small": { "usd": 1, "minutes": 15 },
+    "normal": { "usd": 3, "minutes": 45 },
+    "hardCap": { "usd": 10, "minutes": 90 }
   },
   "timeOnly": false,
   "retries": 2,

@@ -87,8 +87,8 @@ R12. WHEN `rad meter` is invoked THE system SHALL print elapsed time, remaining 
 R13. IF elapsed time exceeds the run's ceiling THEN the system SHALL terminate the session; IF spend
      exceeds it THEN the adapter's native budget flag SHALL end the session. Either way the system
      stops with a report, keeping the branch; nothing is delivered. The ceiling is per run (retries
-     share it). Defaults come from config by size: small $2 / 10 min, normal $10 / 90 min. A spec may
-     lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($30 / 180 min),
+     share it). Defaults come from config by size: small $1 / 15 min, normal $3 / 45 min. A spec may
+     lower its ceiling (`Budget:`). A `normal` spec may raise it up to the hard cap ($10 / 90 min),
      and the raised value is part of the approved fingerprint. A `small` spec may not raise it.
      Changing defaults or the hard cap means editing config, a protected path, hence a `normal` spec.
      An absent `Budget:` means the size default. Wall-clock is enforced exactly; the dollar ceiling may
@@ -349,6 +349,14 @@ Q5. STARTER VALUES SET (2026-12-07), recalibrate after the first five real runs.
     at ~3x the worst observed in class. NO DATA YET for the draft phase (research and spec drafting
     were not metered in v1): R1 needs its own ceiling once measured. Retry default stays 2.
     Record spend, minutes and attempts per run from run one so recalibration is a query, not a project.
+    RECALIBRATED (2026-12-22): from v3's own runs, 2026-12-14 to 2026-12-21. The dearest delivered
+    small run cost $0.09 and the longest session took 4.2 min; the dearest normal session cost $0.25
+    and the longest took 8.6 min. The largest delivery was 240 reviewable lines. 15 drafts cost $0.06
+    to $0.59 (median $0.22) and took 0.3 to 3.0 min. New ceilings: small $1 / 15 min, normal $3 / 45
+    min, hard cap $10 / 90 min. Normal is set above three times the worst cost ($0.75) because no
+    delivery has yet come near the 400-line budget; revisit after the first deliveries over 240 lines.
+    Sessions that ended blocked report no cost, so they are missing from the cost figures. The draft
+    ceiling ($2 / 15 min), the retry count and the queue cap are unchanged.
 Q6. Provider parity (Codex, others) at launch or later.
 Q7. Do playbooks survive as spec starters? (#231)
 Q8. Red-first accepts crash-as-red. Hardening path: require assertion failures (needs stubs from the
@@ -393,6 +401,9 @@ Q12. Review-budget numbers are provisional: small 100, normal 400, hard cap 1000
      would have passed all but two; a 400 default is a real tightening, not a rubber stamp, and the
      hard cap of 1000 is not too tight to ever use. Not yet known: minutes per hundred lines. Known pressure: the switchover spec deletes v1; R32 counts a wholly
      deleted file as one line, which may be enough.
+     KEPT (2026-12-22): the numbers stay at small 100, normal 400, hard cap 1000. Delivered line counts
+     show what the model wrote, not how long a human needs to read it. The missing input is still
+     minutes per hundred lines, from the review-minutes trial.
 Q13. Mechanical-transformation exemption: a spec could declare a codemod script, and the gate re-runs
      it on the snapshot and exempts the diff from the cap if the output is byte-identical (Spotify's
      deterministic maintenance PRs are the precedent). Not in the first cut; revisit when a real
