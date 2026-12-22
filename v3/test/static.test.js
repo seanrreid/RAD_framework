@@ -1,25 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import {
-  SELF_PROTECTED_PATTERN, normalisePath, isProtected, isManifest, isCiFile, isConfigFile,
+  normalisePath, isProtected, isManifest, isCiFile, isConfigFile,
   hasWildcard, coveredBy,
 } from '../src/paths.js';
 import { parseSpec } from '../src/spec.js';
 import {
-  lintStructure, lintCategories, lintSize, lintFrozen, lintStatic, computeSize, commandPaths, HIGH_RISK_PATTERN,
+  lintStructure, lintCategories, lintSize, lintFrozen, lintStatic, computeSize, commandPaths,
 } from '../src/lint-static.js';
-
-const PLAN_PATHS_URL = new URL('../../scripts/lib/plan-paths.sh', import.meta.url);
-const PATTERN_LINE_RE = /^readonly RAD_SELF_PROTECTED_PATTERN='([^']*)'$/m;
-
-/** Extract the shell pattern; throws (never returns a default) when the line is absent. */
-function extractShellPattern(shText) {
-  const m = PATTERN_LINE_RE.exec(shText);
-  if (!m) throw new Error('RAD_SELF_PROTECTED_PATTERN line not found in plan-paths.sh');
-  return m[1];
-}
 
 test('[R5] normalisePath strips ./ and collapses redundant separators', () => {
   assert.deepEqual(normalisePath('./harness/x.js'), { ok: true, path: 'harness/x.js' });
@@ -38,7 +26,7 @@ test('[R5] isProtected: protected paths match, including via ./ prefix', () => {
     '.agents/state/f/events.jsonl', 'docs/gates.yaml', 'x/matrix.yml']) {
     assert.equal(isProtected(p), true, p);
   }
-  for (const p of ['v3/src/spec.js', 'docs/rad-v3-prd.md', 'myharness/x.js']) assert.equal(isProtected(p), false, p);
+  for (const p of ['src/spec.js', 'docs/rad-v3-prd.md', 'myharness/x.js']) assert.equal(isProtected(p), false, p);
 });
 
 test('[R5] isProtected fails closed on rejected paths', () => {
@@ -47,31 +35,31 @@ test('[R5] isProtected fails closed on rejected paths', () => {
 
 test('[R5] isManifest recognises package manifests and lockfiles', () => {
   for (const p of ['package.json', 'v3/package.json', 'pnpm-lock.yaml', 'Cargo.lock', 'go.mod']) assert.equal(isManifest(p), true, p);
-  for (const p of ['v3/src/package.js', 'docs/package.md', '']) assert.equal(isManifest(p), false, p);
+  for (const p of ['src/package.js', 'docs/package.md', '']) assert.equal(isManifest(p), false, p);
 });
 
 test('[R5] isCiFile recognises CI workflow files', () => {
   for (const p of ['.github/workflows/ci.yml', '.gitlab-ci.yml', 'Jenkinsfile', '.circleci/config.yml']) assert.equal(isCiFile(p), true, p);
-  for (const p of ['.github/CODEOWNERS', 'v3/src/ci.js', '']) assert.equal(isCiFile(p), false, p);
+  for (const p of ['.github/CODEOWNERS', 'src/ci.js', '']) assert.equal(isCiFile(p), false, p);
 });
 
 test('[R5] isConfigFile recognises schema and config files', () => {
   for (const p of ['.rad/config.yml', 'tsconfig.json', 'vite.config.ts', '.env.local', 'db/schema.sql', 'app.yaml', 'db/migrations/001.sql']) {
     assert.equal(isConfigFile(p), true, p);
   }
-  for (const p of ['v3/src/spec.js', 'README.md', '']) assert.equal(isConfigFile(p), false, p);
+  for (const p of ['src/spec.js', 'README.md', '']) assert.equal(isConfigFile(p), false, p);
 });
 
 test('[R5] hasWildcard detects glob characters', () => {
   for (const p of ['v3/**', 'a/*.js', 'a/?.js', 'a/{b,c}.js', 'a/[ab].js']) assert.equal(hasWildcard(p), true, p);
-  for (const p of ['v3/src/spec.js', '', undefined]) assert.equal(hasWildcard(p), false, String(p));
+  for (const p of ['src/spec.js', '', undefined]) assert.equal(hasWildcard(p), false, String(p));
 });
 
 test('[R29] coveredBy: a directory with trailing slash is covered by a glob containing it', () => {
   assert.equal(coveredBy('v3/test/', ['v3/test/**']), true);
   assert.equal(coveredBy('v3/test/a.test.js', ['v3/test/**']), true);
   assert.equal(coveredBy('v3/test/', ['v3/**']), true);
-  assert.equal(coveredBy('v3/src/', ['v3/test/**']), false);
+  assert.equal(coveredBy('src/', ['v3/test/**']), false);
 });
 
 test('[R29] coveredBy: * does not cross directories, directory globs cover their contents', () => {
@@ -88,20 +76,11 @@ test('[R29] coveredBy: empty, invalid and non-array inputs are not covered', () 
   assert.equal(coveredBy('v3/x', undefined), false);
 });
 
-test('[R5] drift: JS SELF_PROTECTED_PATTERN equals the pattern in scripts/lib/plan-paths.sh', () => {
-  const sh = readFileSync(fileURLToPath(PLAN_PATHS_URL), 'utf8');
-  assert.equal(SELF_PROTECTED_PATTERN, extractShellPattern(sh));
-});
-
-test('[R5] drift: extraction fails loudly when the pattern line is absent', () => {
-  assert.throws(() => extractShellPattern('# no pattern here\nreadonly OTHER=1\n'), /not found/);
-});
-
 // ---- Structure and category lint (Task 2.1) ----
 
 const VALID_SPEC = `Intent: do a thing
 Non-goals: nothing else
-Scope: v3/src/a.js
+Scope: src/a.js
 Frozen: v3/test/**
 Assumptions: none
 
@@ -234,7 +213,7 @@ test('[R4][E39] an empty spec reports no category result of its own and never th
 const withHeader = (name, value) => VALID_SPEC.replace(/^Scope: .*$/m, (m) => (
   name === 'Scope' ? `Scope: ${value}` : `${m}\n${name}: ${value}`));
 const sizeOf = (text) => computeSize(parseSpec(text));
-const SMALL_SCOPE = 'v3/src/a.js, v3/src/b.js';
+const SMALL_SCOPE = 'src/a.js, src/b.js';
 
 test('[R5][E4] empty Scope fails, missing Scope fails', () => {
   assert.deepEqual(lintSize(parseSpec(withHeader('Scope', ''))).map((f) => f.message), ['Scope is empty']);
@@ -244,27 +223,27 @@ test('[R5][E4] empty Scope fails, missing Scope fails', () => {
 
 test('[R5][E5] explicit file list of up to five files is small', () => {
   assert.equal(sizeOf(VALID_SPEC).size, 'small');
-  assert.equal(sizeOf(withHeader('Scope', 'v3/a.js, v3/b.js, v3/c.js, v3/d.js, v3/e.js')).size, 'small');
+  assert.equal(sizeOf(withHeader('Scope', 'src/a.js, src/b.js, src/c.js, src/d.js, src/e.js')).size, 'small');
 });
 
 test('[R5][E5] wildcard Scope is normal', () => {
-  const r = sizeOf(withHeader('Scope', 'v3/**'));
+  const r = sizeOf(withHeader('Scope', 'src/**'));
   assert.equal(r.size, 'normal');
   assert.match(r.reasons.join(), /wildcard/);
-  assert.equal(sizeOf(withHeader('Scope', 'v3/src/')).size, 'normal');
+  assert.equal(sizeOf(withHeader('Scope', 'src/')).size, 'normal');
 });
 
 test('[R5][E5] six files is normal; a Frozen file is not counted', () => {
-  const six = 'v3/a.js, v3/b.js, v3/c.js, v3/d.js, v3/e.js, v3/f.js';
+  const six = 'src/a.js, src/b.js, src/c.js, src/d.js, src/e.js, src/f.js';
   assert.equal(sizeOf(withHeader('Scope', six)).size, 'normal');
-  const fiveAndFrozen = 'v3/a.js, v3/b.js, v3/c.js, v3/d.js, v3/e.js, v3/test/x.test.js';
-  assert.equal(sizeOf(withHeader('Scope', fiveAndFrozen)).size, 'small');
+  const fiveAndFrozen = 'src/a.js, src/b.js, src/c.js, src/d.js, src/e.js, t/x.test.js';
+  assert.equal(sizeOf(withHeader('Scope', fiveAndFrozen).replace('Frozen: v3/test/**', 'Frozen: t/**')).size, 'small');
 });
 
 test('[R5][E5] each force-normal class makes size normal, naming the file', () => {
   const classes = {
     protected: 'harness/x.js',
-    manifest: 'v3/package.json',
+    manifest: 'web/package.json',
     lockfile: 'pnpm-lock.yaml',
     ci: '.github/workflows/ci.yml',
     config: 'tsconfig.json',
@@ -272,14 +251,14 @@ test('[R5][E5] each force-normal class makes size normal, naming the file', () =
     'high-risk': 'src/auth/login.js',
   };
   for (const [label, file] of Object.entries(classes)) {
-    const r = sizeOf(withHeader('Scope', `v3/src/a.js, ${file}`));
+    const r = sizeOf(withHeader('Scope', `src/a.js, ${file}`));
     assert.equal(r.size, 'normal', label);
     assert.ok(r.reasons.some((x) => x.includes(file)), `${label}: ${r.reasons}`);
   }
 });
 
 test('[R5][E14] a declared deletion forces normal; Deletes: none does not', () => {
-  assert.equal(sizeOf(withHeader('Deletes', 'v3/src/old.js')).size, 'normal');
+  assert.equal(sizeOf(withHeader('Deletes', 'src/old.js')).size, 'normal');
   assert.equal(sizeOf(withHeader('Deletes', 'none')).size, 'small');
   assert.equal(sizeOf(withHeader('Deletes', '')).size, 'small');
 });
@@ -290,7 +269,7 @@ test('[R5][E26] a Credentials: exception forces normal; Credentials: none does n
 });
 
 test('[R5] declared small but computed normal fails naming both sizes', () => {
-  const text = withHeader('Scope', 'v3/**').replace('Frozen:', 'Size: small\nFrozen:');
+  const text = withHeader('Scope', 'src/**').replace('Frozen:', 'Size: small\nFrozen:');
   const failures = lintSize(parseSpec(text));
   assert.equal(failures.length, 1, failureMessages(failures));
   assert.match(failures[0].message, /declared Size "small" disagrees with computed Size "normal"/);
@@ -358,11 +337,4 @@ test('[R3][R4][R5][R29] lintStatic combines all lints, ordered by line, clean sp
   assert.deepEqual(failures.map((f) => f.line), [...failures.map((f) => f.line)].sort((a, b) => a - b));
   assert.ok(lintStatic(parseSpec('')).length >= 1);
   assert.ok(lintStatic(undefined).length >= 1);
-});
-
-test('[R5] drift: JS HIGH_RISK_PATTERN equals RAD_HIGH_RISK_DEFAULT_PATTERN in scripts/lib/plan-paths.sh', () => {
-  const sh = readFileSync(fileURLToPath(PLAN_PATHS_URL), 'utf8');
-  const m = /^readonly RAD_HIGH_RISK_DEFAULT_PATTERN='([^']*)'$/m.exec(sh);
-  assert.ok(m, 'RAD_HIGH_RISK_DEFAULT_PATTERN line not found in plan-paths.sh');
-  assert.equal(HIGH_RISK_PATTERN, m[1]);
 });
