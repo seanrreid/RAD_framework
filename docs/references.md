@@ -1,11 +1,13 @@
 # External References & Reading Log
 
 > An annotated log of external sources (articles, harnesses, talks) reviewed against
-> RAD, and what each one taught us. Where [framing-decisions.md](framing-decisions.md)
+> RAD, and what each one taught us. Where framing-decisions.md
 > records RAD's *settled stances*, this doc is the *running input* — the prior art and
 > ecosystem ideas we read, our takeaway, and any issues a source generated.
 >
 > Add a new entry when you review an external source against RAD. Newest first.
+>
+> These entries compare outside work with RAD v1, whose files are at the git tag `rad-v1-final`.
 
 ---
 

@@ -53,7 +53,7 @@ The gate runs after the session, without a model:
 
 - **Review budget:** the most reviewable lines a change may have (added plus deleted, not counting
   tests the model added, lockfiles, or generated code). Defaults in `v3/gate.config.json`: 100 for
-  small, 400 for normal, and a hard cap of 1000. A spec may lower its budget, or raise it up to the cap.
+  small, 400 for normal, and a hard cap of 1000. A spec may lower its budget. Only a normal spec may raise it, up to the hard cap.
 - **Run ceilings:** money and time per run, in `v3/run.config.json`. Small: $1 and 15 minutes.
   Normal: $3 and 45 minutes. Hard cap: $10 and 90 minutes. Drafting has its own ceiling, $2 and 15 minutes.
 - **Review queue:** at most 2 delivered runs may wait to be landed or discarded. A new run is
@@ -79,7 +79,7 @@ for requirements, check setup, upgrading and moving a repository off v1.
 - [`docs/rad-v3-install.md`](docs/rad-v3-install.md): installing and upgrading.
 - [`AGENTS.md`](AGENTS.md): conventions for anyone, human or agent, changing this repository.
 
-The remaining files under `docs/` and `.agents/` are v1 records and are being removed.
+The reading notes are in `docs/research/`, `docs/agentic-factory-checks/` and `docs/references.md`.
 
 ## Credits
 

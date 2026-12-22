@@ -44,8 +44,7 @@ Run one spec's check with the command in that spec's Checks section, for example
 
 - Work comes from an approved spec in `docs/specs/`. Stay inside its Scope. Its Frozen files are
   restored at the end, so do not edit them.
-- Approving a spec and landing a run are the human's steps. An agent never runs `rad-run approve`
-  or `rad-run land`, and never pushes.
+- Landing a run is the human's step. An agent runs `rad-run approve` only after the human has said yes to that spec in the conversation, never runs `rad-run land`, and never pushes.
 - A red snapshot commit (a spec with its failing tests) is never pushed. `land` pushes it together
   with the change.
 - `v3/` is a protected path, as are `.rad/`, `.claude/`, `.codex/` and `.agents/skills/`. A spec

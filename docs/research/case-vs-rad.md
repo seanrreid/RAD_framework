@@ -46,7 +46,7 @@ core bets are right:
   `spine.js`).
 - **Append-only event logs** (`.case/events/` ≈ `harness/events.js`). CASE's
   transition-validated `append()` was adopted directly into RAD's state store; see
-  [`harness-state-store.md`](../harness-state-store.md), Decision 4.
+  `harness-state-store.md`, Decision 4.
 - **Context isolation per phase** (CASE's per-role contexts ≈ RAD's fresh
   sub-agent per wave).
 - **Identical-failure-fingerprint early abort.** *Both* abort on a repeated

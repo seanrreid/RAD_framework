@@ -3,6 +3,8 @@
 This folder holds outside comparisons and reading notes: how other projects and
 articles relate to RAD. It is background reading, not instructions.
 
+The RAD these notes compare with is RAD v1; its files are at the git tag `rad-v1-final`.
+
 - [`wsd-vs-rad.md`](wsd-vs-rad.md) — Walking Skeleton Development compared with RAD.
 - [`flue-vs-rad.md`](flue-vs-rad.md) — Flue, the Astro team's open agent framework, compared with RAD.
 - [`cosmos-vs-rad.md`](cosmos-vs-rad.md) — Augment Code's Cosmos compared with RAD.

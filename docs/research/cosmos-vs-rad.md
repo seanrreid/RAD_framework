@@ -75,7 +75,7 @@ lint rules) **is** a learning flywheel — it just distills lessons into
 deterministic checks instead of into agent context.
 
 That difference is a position, not a deficiency. It is the Bitter Lesson
-stance (see [`harness-and-framework.md`](../harness-and-framework.md)) applied to
+stance (see `harness-and-framework.md`) applied to
 learning: knowledge baked into a lint survives model swaps and stays
 inspectable; knowledge baked into an agent's context store is a capability bet
 on the vendor's retrieval. Cosmos's flywheel will feel more magical; RAD's is
