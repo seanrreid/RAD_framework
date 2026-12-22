@@ -66,11 +66,12 @@ function ceilingsFor(repo, run, config) {
 }
 
 /** Kill the whole process group; the group leader is the session, so its children go with it. */
-function killGroup(pid, signal) {
+function killGroup(pid, signal, onEperm = () => {}) {
   try {
     process.kill(-pid, signal);
   } catch (e) {
-    if (e.code !== 'ESRCH') throw e;
+    if (e.code === 'EPERM') onEperm(`rad: could not send ${signal} to the session's process group: ${e.code}`);
+    else if (e.code !== 'ESRCH') throw e;
   }
 }
 
@@ -103,10 +104,12 @@ export function watch({ command, args, cwd, env, ceilingMs, blockedFile, onLine 
     let timedOut = false;
     let blocked = null;
     let done = false;
+    const notes = [];
+    const note = (line) => notes.push(line);
     const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let killTimer;
     const stop = () => {
-      killGroup(child.pid, 'SIGTERM');
+      killGroup(child.pid, 'SIGTERM', note);
       killTimer ??= setTimeout(() => finish(null), KILL_GRACE_MS);
     };
     const finish = (exitCode, message) => {
@@ -115,9 +118,11 @@ export function watch({ command, args, cwd, env, ceilingMs, blockedFile, onLine 
       clearTimeout(ceilingTimer);
       clearTimeout(killTimer);
       clearInterval(blockedPoll);
-      killGroup(child.pid, 'SIGKILL');
+      killGroup(child.pid, 'SIGKILL', note);
       if (carry !== '') onLine(carry);
-      resolveWatch({ stdout: out.join(''), stderr: err.join(''), exitCode, timedOut, blocked, durationMs: Date.now() - started, message });
+      let stderr = err.join('');
+      if (notes.length > 0) stderr += `${stderr === '' || stderr.endsWith('\n') ? '' : '\n'}${notes.join('\n')}\n`;
+      resolveWatch({ stdout: out.join(''), stderr, exitCode, timedOut, blocked, durationMs: Date.now() - started, message });
     };
     const ceilingTimer = setTimeout(() => {
       timedOut = true;
