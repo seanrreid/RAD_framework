@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { DEFAULT_LEDGER, main } from '../src/review-minutes.js';
+import { DEFAULT_LEDGER, EXIT_USAGE, main } from '../src/review-minutes.js';
 
 try {
   console.log(main(process.argv.slice(2), process.env.RAD_REVIEW_MINUTES_FILE || DEFAULT_LEDGER));
 } catch (err) {
   console.error(err.message);
-  process.exit(2);
+  process.exit(EXIT_USAGE);
 }

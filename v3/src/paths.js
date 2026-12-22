@@ -2,10 +2,10 @@
 
 /**
  * Paths a spec may not touch at `small` size. The pattern is literal and non-configurable.
- * The top-level v3/ is protected; harness/ and scripts/ stay until v1 is deleted.
+ * The top-level v3/ is protected.
  */
 export const SELF_PROTECTED_PATTERN =
-  String.raw`^v3/|^harness/|^scripts/|^\.claude/|^\.codex/|^\.agents/skills/|^\.agents/state/|(^|/)gates\.ya?ml$|(^|/)matrix\.ya?ml$|^\.rad/`;
+  String.raw`^v3/|^\.claude/|^\.codex/|^\.agents/skills/|^\.agents/state/|(^|/)gates\.ya?ml$|(^|/)matrix\.ya?ml$|^\.rad/`;
 
 const PROTECTED_RE = new RegExp(SELF_PROTECTED_PATTERN);
 

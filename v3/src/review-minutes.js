@@ -21,7 +21,7 @@ export const MIN_PER_ARM = 5;
 export const DEFAULT_LEDGER = join('.rad', 'review-minutes.jsonl');
 const LINES_PER_UNIT = 100;
 const ENCODING = 'utf8';
-const EXIT_USAGE = 2;
+export const EXIT_USAGE = 2;
 const CAVEAT = 'Self-timed, small n, tickets differ in size — a signal, not proof.';
 
 function positiveNumber(value, name) {

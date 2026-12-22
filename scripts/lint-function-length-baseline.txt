@@ -1,6 +1,0 @@
-# lint-function-length baseline — a ratchet, not an allowlist.
-# Each line: <file>::<function key><TAB><length>. Functions over 40 lines.
-# Rules: a new offender fails; a baselined function may not grow; when one
-# shrinks (still over the limit) tighten its number; when it reaches the
-# limit or disappears, remove its line. The baseline can only shrink.
-# Regenerate with: scripts/lint-function-length.mjs --write-baseline
