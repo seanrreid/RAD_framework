@@ -22,7 +22,7 @@ test('[R5] normalisePath rejects .., absolute, backslash and empty input', () =>
 });
 
 test('[R5] isProtected: protected paths match, including via ./ prefix', () => {
-  for (const p of ['harness/x.js', './harness/x.js', '.rad/config.yml', 'scripts/a.sh', '.claude/settings.json',
+  for (const p of ['v3/x.js', './v3/x.js', '.rad/check-setup.json', '.claude/settings.json',
     '.agents/state/f/events.jsonl', 'docs/gates.yaml', 'x/matrix.yml']) {
     assert.equal(isProtected(p), true, p);
   }
@@ -242,7 +242,7 @@ test('[R5][E5] six files is normal; a Frozen file is not counted', () => {
 
 test('[R5][E5] each force-normal class makes size normal, naming the file', () => {
   const classes = {
-    protected: 'harness/x.js',
+    protected: 'v3/x.js',
     manifest: 'web/package.json',
     lockfile: 'pnpm-lock.yaml',
     ci: '.github/workflows/ci.yml',

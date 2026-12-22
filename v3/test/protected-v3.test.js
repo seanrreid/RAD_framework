@@ -19,7 +19,7 @@ test('[R4] a one-file spec inside v3/ is normal size, and the reason names the p
   assert.match(JSON.stringify(size), /v3\/src\/gate\.js is a protected path/);
 });
 
-test('[R4][E5] v3 deeper in the tree, or as a prefix, is not protected, and v1 paths still are', () => {
+test('[R4][E5] v3 deeper in the tree, or as a prefix, is not protected', () => {
   for (const p of ['docs/v3/x.md', 'v3x/a.js', 'src/v3/a.js']) assert.equal(isProtected(p), false, p);
-  for (const p of ['v3/src/gate.js', 'harness/x.js', 'scripts/a.sh', '.rad/config.yml']) assert.equal(isProtected(p), true, p);
+  for (const p of ['v3/src/gate.js', '.rad/check-setup.json']) assert.equal(isProtected(p), true, p);
 });
