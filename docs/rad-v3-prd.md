@@ -30,10 +30,10 @@ Frozen: v3/test/**
 Assumptions: none
 Credentials: none
 Budget: default   # absent or `default` means the size default (R13)
-# `v3/` is a working directory name, renamed at switchover. Protected paths (v3/, harness/, .rad/,
-# scripts/) are NOT edited until the switchover plan, which is its own approved spec.
-# `.claude/commands/rad.md` is hand-written and unmarked during the build (not a generated file, so
-# generated-drift ignores it); the switchover spec moves it to `.rad/skills/rad/SKILL.md` and regenerates.
+# `v3/` keeps its name at switchover. Protected paths (v3/, .rad/, .claude/, .codex/, .agents/skills/)
+# are NOT edited except by a normal-size spec of their own; v1's harness/ and scripts/ were deleted.
+# `.claude/commands/rad.md` was hand-written and unmarked during the build (not a generated file, so
+# generated-drift ignores it); the switchover moved it to `.rad/skills/rad/SKILL.md` and regenerated.
 
 ## Rules   (what must be true, never how)
 Spec and lint
@@ -310,7 +310,7 @@ M4. Runner, in three specs. The spike is DONE (Q11). M4a: session launcher (adap
     R37) in M4c-2. A `rad-gate --run` was dropped: no rule needs it.
 M5. `/rad` command, draft step, delivery evidence with decision log, land command (R1, R2, R20, R22, R24-R26, R31, R38, R39). First
     cold run: v3 builds something not yet built, from a one-line idea, on a normal-size spec.
-Then: switchover spec (protected paths; normal size) deletes v1 and renames v3/.
+Then: switchover specs (protected paths; normal size) delete v1 in slices. `v3/` keeps its name.
 
 ## Technical notes
 Node with node:test and no new dependencies (AGENTS.md: never assume a library). Plain git; no

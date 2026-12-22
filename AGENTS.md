@@ -1,122 +1,55 @@
-# Project Context
+# AGENTS.md
 
-> Project conventions for every coding agent. Codex reads this file natively;
-> Claude Code loads it through the `@AGENTS.md` import in `CLAUDE.md`.
-> Fill in every section. Accurate AGENTS.md = fewer corrections.
-> See `docs/architect-guide.md` for maintenance guidance.
+Conventions for every coding agent working in this repository. Codex reads this file
+natively; Claude Code loads it through the `@AGENTS.md` import in `CLAUDE.md`.
 
----
+## What this repository is
 
-## Project
+RAD turns a one-line idea into a spec, runs one model session against the spec's frozen
+checks, and lets a human land the result as one squashed commit on `main`. Read
+`README.md` for the flow and `docs/rad-v3-prd.md` for the rules.
 
-**Name:**
-**Description:**
-**Status:**
+## Stack and tests
 
----
-
-## Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Backend | |
-| Frontend | |
-| Database | |
-| Testing | |
-| Package manager | |
-
----
-
-## Project Structure
-
-```
-[describe your directory layout here]
-```
-
----
-
-## Commands
+Node, with `node:test` and no dependencies. Run the whole suite with:
 
 ```bash
-# Install
-
-
-# Run (development)
-
-
-# Run tests
-
-
-# Run E2E tests
-
+node --test v3/test/
 ```
 
----
+Run one spec's check with the command in that spec's Checks section, for example
+`node --test --test-name-pattern="\[R1\]" v3/test/<file>.test.js`.
 
-## Architecture Decisions
+## Layout
 
--
--
+- `v3/bin/`: the commands (`rad`, `rad-run`, `rad-gate`, `rad-lint`, `rad-install`, `rad-review-minutes`).
+- `v3/src/`: the code. `v3/prompt/`: model prompts. `v3/templates/`: the spec template.
+- `v3/test/`: the tests. `v3/gate.config.json` and `v3/run.config.json`: limits.
+- `docs/specs/`: approved specs. `docs/rad-v3-*.md`: the PRD, the install guide and milestone notes.
+- `.rad/skills/rad/SKILL.md`: the source of the `/rad` skill.
 
----
+## Rules for this repository
 
-## Coding Conventions
+- Every behavior change ships a test in the same commit. A change with nothing to test says so explicitly.
+- Use intent-revealing names. Magic values become named constants at the top of the file.
+  Comments state constraints, not narration.
+- Never swallow errors. Every catch either rethrows, exits non-zero, or logs the reason with context.
+  Fail closed at every gate or check boundary.
+- Name edge cases before implementing (empty input, missing field, zero, non-array) and give each
+  its own test.
+- Never commit secrets, tokens, or credentials.
+- Never assume a library exists. Use only what the package file lists; v3 has no dependencies.
 
-- Every behavior change ships a test in the same commit — new scripts get a co-located `test-<name>.sh` fixture; harness changes extend `harness/test/*.test.js`; a task with no testable surface says so explicitly in its Validate field
-- Intent-revealing names; magic values become named constants at the top of the file; comments state constraints, not narration (function length is enforced by `scripts/lint-function-length.mjs`)
-- Never swallow errors: every catch/`|| true` either rethrows, exits non-zero, or logs the reason with context; fail-closed is the default at every gate or check boundary
-- Edge cases are named in the task's Validate field before implementation (empty input, missing field, zero/negative, non-array) and each gets an explicit test case
+## Process rules
 
----
-
-## Testing Standards
-
--
--
-
----
-
-## What the Agent Must Never Do
-
-- Never commit secrets, tokens, or credentials
-- Never assume a library exists — only use packages in the package file
-- Never execute /rad-deliver without an `approved` event in `.agents/state/<feature>/events.jsonl` (the gate authority, appended by /rad-approve). The plan doc's `Status: approved` header is a display-only mirror, not the gate. Approval is checked by `rad deliver` and the gate, not by prose alone.
-- Never read `.agents/plans/`, `.agents/research/` or `.agents/logs/` unless the task names them — completed specs describe past intent and can be mistaken for current requirements
--
-
----
-
-## Known Constraints
-
--
-
----
-
-## RAD Configuration
-
-Authoritative config — platform, default branch, roles and the agent scope
-map — lives in `.rad/config.yml`. Read it with:
-
-```bash
-node harness/cli.js config get <key>    # e.g. platform, default_branch, roles.architect
-node harness/cli.js config validate
-```
-
-Never read config values from this file. The full reference is
-[`docs/configuration.md`](docs/configuration.md): the `.rad/config.yml`
-schema, the `rad config` command, every `RAD_*` environment variable, and the
-approval, branch and PR-label rules.
-
-Plans that edit `.rad/`, `harness/` or `scripts/` are always flagged for
-architect review (self-protected paths; not configurable).
-
----
-
-## Workflow
-
-Plan → approve → deliver → review: `/rad-plan` (or `/rad-adopt`), then the
-architect's `/rad-approve` (Gate 1), then `/rad-deliver` (Gate 2, opens the
-deliver PR), then architect PR review. Optional upstream steps are
-`/rad-research`, `/rad-design` and `/rad-epic-decompose`. Command names,
-roles, flags and when to use each live in `docs/daily-workflow.md`; do not
-infer them from this file.
+- Work comes from an approved spec in `docs/specs/`. Stay inside its Scope. Its Frozen files are
+  restored at the end, so do not edit them.
+- Approving a spec and landing a run are the human's steps. An agent never runs `rad-run approve`
+  or `rad-run land`, and never pushes.
+- A red snapshot commit (a spec with its failing tests) is never pushed. `land` pushes it together
+  with the change.
+- `v3/` is a protected path, as are `.rad/`, `.claude/`, `.codex/` and `.agents/skills/`. A spec
+  whose Scope touches one is always normal size, so it needs approval.
+- The `/rad` skill exists as two copies kept by hand, `.claude/skills/rad/SKILL.md` and
+  `.agents/skills/rad/SKILL.md`. Both must match `.rad/skills/rad/SKILL.md` in body; only the front matter and the arguments placeholder differ.
+- If a spec is wrong or cannot be done, stop with `rad blocked "<reason>"` rather than guessing.

@@ -1,246 +1,93 @@
-# RAD: Research, Architect, Deliver
+# RAD
 
 ![Rad Logo](./assets/rad_logo.png)
 
-A hybrid agent framework for small teams. Enforces information boundary
-architecture, GSD-style wave execution, and event-recorded approval gates.
+## What RAD is
 
-Built for teams of any size — works with a dedicated architect or with a
-developer playing both roles on smaller projects.
+RAD turns a one-line idea into a reviewed change on `main` with two human touchpoints: you approve a
+spec, and you land the result. Everything in between is automated and checked.
 
-Under the hood, RAD is a **deterministic harness** (the `rad` CLI in `harness/`,
-which folds an append-only event log into gate decisions) wrapped in a **framework
-shell** of slash commands and agent boundaries. The harness owns authority and
-state; the shell owns ergonomics. See `docs/harness-and-framework.md`.
+You write the idea. A model drafts a spec: the rules, the edge cases, and checks (frozen tests) that
+must pass. You read and approve the spec. One model session then builds the change freely against
+those checks. A gate that uses no model decides whether it is done. What reaches you is bounded in
+size and arrives with its evidence and the session's decision log attached.
 
----
+RAD v3 follows the approach in the Freehand paper (arXiv 2612.02442): put the determinism in the
+spec, not in the process, and let a strong model work without being steered step by step.
+RAD v1 is gone from this branch; it is at the git tag `rad-v1-final`.
 
-## How It Works
+## How a change flows
 
-```
-                    ── Gate 0 (optional) ──
-                    /rad-epic-decompose [epic #] (architect)
-                    Shapes a GitHub epic into per-child stories
-                    Writes .agents/epics/ — no plans, no commit
+1. **Draft.** In Claude Code, run `/rad "one-line idea"`. It writes a spec in `docs/specs/` and red
+   tests (tests that fail until the work is done). It asks at most one question. Commit the spec and
+   its tests as one snapshot commit, and do not push it.
+2. **Approve.** `.rad/v3/bin/rad-run approve --spec docs/specs/<spec>.md` records your approval of
+   exactly that spec. Small specs need no approval; normal ones do. Size is computed from the spec's
+   Scope, never declared by hand.
+3. **Start.** `rad-run start --spec docs/specs/<spec>.md` makes a private run workspace and branch.
+4. **Run.** `rad-run run --spec docs/specs/<spec>.md --prompt-file <task.txt> --run <run-id>`
+   runs one model session, then the end gate. If the gate fails, the failure is fed back to the same
+   session, up to two retries.
+5. **Land.** `rad-run land --spec docs/specs/<spec>.md --run <run-id>` pushes one squashed commit
+   to `main`, whose message is the delivery evidence. There are no pull requests. Nothing reaches
+   `main` except through this command, which only you run.
 
-ARCHITECT / TEAM                   TEAM
-────────────────                   ────
-/rad-research [prd or issue]       /rad-plan [feature]
-  Consume spec artifact              Explore sub-agent researches codebase
-  Clarify team + platform            Returns bounded RESEARCH_SUMMARY
-  Write .agents/research/[slug]      Generate + lint plan file
-                                     Cut rad/[feature] work branch
-/rad-design [slug]                   Commit plan to that branch (no PR)
-  Read research artifact
-  Draft agent hierarchy            /rad-adopt [issue or description]
-  Write .agents/architecture/        Same as /rad-plan, sourced from
-  [architect reviews + approves]     a pre-existing issue or description
-  Write .rad/agents/ sources
-  rad generate → .claude/agents/,
-    .codex/agents/
+In a RAD_framework checkout the same commands are under `v3/bin/`. `rad-run discard` drops a
+delivered run you do not want, and `rad-run queue` lists runs waiting to be landed.
 
-                    ── Gate 1 ──
-                    /rad-approve (architect)
-                    Reviews plan, records an `approved` event in
-                    the feature's event log on the rad/[feature]
-                    branch tip and pushes it. No PR — approval
-                    lives in the event log on the branch
+## What the end gate checks
 
-                                   /rad-deliver [feature]
-                                     Runs `rad deliver`, which:
-                                     Gates on the approved event (`rad gate`)
-                                     Merges the default branch into rad/[feature]
-                                     Each wave → one call to the `agent:`
-                                     Retries + stops live in the harness
-                                     Records the run in the event log
-                                     Opens the single deliver PR
+The gate runs after the session, without a model:
 
-                    ── Gate 2 ──
-                    Architect reviews the deliver PR
-                    (rad/[feature] → default branch)
-                    Plan doc + code land together
-                    Standard code review, then merge
-```
+- Frozen files (the spec's tests) are restored first; any tampering is recorded.
+- Every check in the spec runs once, with a scrubbed environment and no credentials, and must pass.
+- Every changed file must be inside the spec's Scope; deleted files must be listed under `Deletes:`;
+  the diff must not be empty.
+- The change must fit the review budget.
+- Signs of weakened checks are flagged: edits to existing tests, added skip or only markers, lint
+  suppressions, lowered thresholds. They fail the gate unless the spec lists the test under
+  `Edits-tests:`.
+- The session must have left a decision log.
 
----
+## Limits a human sets
 
-## One Branch, One PR
+- **Review budget:** the most reviewable lines a change may have (added plus deleted, not counting
+  tests the model added, lockfiles, or generated code). Defaults in `v3/gate.config.json`: 100 for
+  small, 400 for normal, and a hard cap of 1000. A spec may lower its budget, or raise it up to the cap.
+- **Run ceilings:** money and time per run, in `v3/run.config.json`. Small: $1 and 15 minutes.
+  Normal: $3 and 45 minutes. Hard cap: $10 and 90 minutes. Drafting has its own ceiling, $2 and 15 minutes.
+- **Review queue:** at most 2 delivered runs may wait to be landed or discarded. A new run is
+  refused until you clear one.
 
-Every feature lives on a single `rad/[feature]` work branch, cradle to grave.
-`/rad-plan` cuts it from the default branch and commits the plan doc to it.
-`/rad-approve` records an `approved` event in the feature's event log
-(`.agents/state/<feature>/events.jsonl`) on that branch's tip — that event is the
-gate authority. `/rad-deliver` runs on the same branch and opens the one deliver
-PR. The plan doc and the code reach the default branch together through that
-single reviewed PR, which keeps contributors off the protected default branch.
-There is no plan PR.
-
-The default branch is whatever you set as `default_branch:` in `.rad/config.yml`
-(resolved by `scripts/get-default-branch.sh`; see `docs/configuration.md`) — it
-is never hardcoded.
-
-## Two Gates
-
-**Gate 1 — Plan approval** (architect runs `/rad-approve`)
-- One file: `.agents/plans/[feature].md` on the `rad/[feature]` branch
-- Architect reviews the *approach* before code is written
-- `/rad-approve` records an `approved` event in the feature's event log on the
-  branch tip and pushes that branch — no PR, no merge to the default branch. (It
-  also mirrors `Status: approved` into the plan doc, but that header is display
-  only — the event is the authority.)
-- Blocked: `/rad-deliver` gates on the approved event via `rad gate <feature>
-  approved` at the branch tip
-
-**Gate 2 — Deliver PR** (`rad/[feature]` → default branch)
-- Plan doc and all implementation changes, together
-- Architect reviews the *output* after execution
-- Standard code review workflow, then merge
-
----
-
-## Token Efficiency
-
-RAD delegates heavy context work to sub-agents so main sessions stay lean:
-
-| Phase | What runs in a sub-agent | What stays in main context |
-|-------|--------------------------|---------------------------|
-| `/rad-research` URL input | Haiku sub-agent: fetches and summarizes spec URL | Bounded `SPEC_SUMMARY` block |
-| `/rad-design` file generation | Parallel Haiku sub-agents: one per agent file | Completion confirmations |
-| `/rad-plan` research | Explore sub-agent: searches codebase, returns `RESEARCH_SUMMARY` | The summary block (~20 lines) |
-| `/rad-deliver` per wave | `rad deliver` runs one configured-agent call per wave (e.g. `claude -p`): loads files, implements, validates, commits | The command's exit code and result lines |
-| `/rad-review` | quality-reviewer + accessibility-reviewer agents (+ ui-integrity-reviewer when frontend files changed) | Finding summaries |
-
-The plan linter enforces a **context budget** on the Files in Scope table:
-- **Warn** at >800 lines in scope — consider splitting
-- **Error** at >1500 lines — must split before the plan can be approved
-
----
-
-## Role Structure
-
-| Role | Commands | Responsibility |
-|------|----------|----------------|
-| Architect | All commands (incl. `/rad-design`, `/rad-approve`, `/rad-epic-decompose`) | Defines agent boundaries, decomposes epics, approves plans, merges PRs |
-| Developer | `/rad-research`, `/rad-plan`, `/rad-adopt`, `/rad-deliver`, `/rad-review` | Research, plan, and execute within boundaries |
-| Designer | `/rad-research`, `/rad-plan`, `/rad-adopt`, `/rad-deliver` | UI-scoped research, planning, and execution |
-| All roles | `/rad-status`, `/rad-insights`, `/kickoff`, `/wrap` | Team dashboard, review pattern analysis, session start/end rituals |
-
-All commands are committed to the project repo. The `architect/` subdirectory
-signals which commands carry architect-level responsibility — enforcement is via
-the PR workflow, not command access control. Branch protection on your default
-branch is recommended; see [INSTALL.md](INSTALL.md#3-set-up-branch-protection-recommended).
-
----
-
-## Installation
+## Installing into another repository
 
 ```bash
-git clone https://github.com/seanrreid/RAD_framework /tmp/rad
-bash /tmp/rad/install.sh --dir /path/to/your-project
+v3/bin/rad-install --dir /path/to/repo
 ```
 
-The installer handles directory structure, commands, scripts, and the
-`AGENTS.md` and `CLAUDE.md` scaffolding in one step. See [INSTALL.md](INSTALL.md) for the full guide
-including upgrade and uninstall instructions.
+This copies RAD's runtime to `.rad/v3/` and the `/rad` skill to `.claude/skills/rad/` in the target.
+It needs Node 18 or newer and the Claude Code CLI. See the [install guide](docs/rad-v3-install.md)
+for requirements, check setup, upgrading and moving a repository off v1.
 
-**Prerequisites:** `git`, `node`, and an agent CLI of your choice (or an
-`ANTHROPIC_API_KEY` for the `sdk` adapter) to run `/rad-deliver`. `claude` and
-`codex` are built-in presets. `gh` or `glab` is recommended for PR automation.
+## Where things are
 
-### Choose your agent
+- `v3/`: RAD itself. `bin/` has the commands, `src/` the code, `prompt/` the model prompts,
+  `test/` the tests.
+- `.rad/skills/rad/SKILL.md`: the source of the `/rad` skill.
+- `docs/specs/`: the approved specs, one per change.
+- [`docs/rad-v3-prd.md`](docs/rad-v3-prd.md): the product spec, with every rule and its history.
+- [`docs/rad-v3-install.md`](docs/rad-v3-install.md): installing and upgrading.
+- [`AGENTS.md`](AGENTS.md): conventions for anyone, human or agent, changing this repository.
 
-`rad deliver` runs each wave through the agent you configure, and it need not be
-Claude. Use `install.sh --agent claude|codex`, or
-`rad config init --agent-cmd "<cmd>"` for any other CLI. See
-[Choose your agent](INSTALL.md#choose-your-agent) in INSTALL.md and
-[Agent Adapter](docs/configuration.md#agent-adapter) for the adapters,
-authentication and precedence rules.
-
----
-
-## File Structure After Installation
-
-```
-your-project/
-├── AGENTS.md                         ← project conventions (the conventions source)
-├── CLAUDE.md                         ← imports AGENTS.md + Claude Code specifics
-├── .rad/
-│   ├── config.yml                    ← platform, roles, agent, scope map
-│   ├── installed.json                ← install manifest: framework files + hashes
-│   ├── agents/                       ← agent sources (built-in reviewers; /rad-design adds yours)
-│   └── skills/                       ← skill sources; `rad generate` writes the per-agent copies
-├── .claude/
-│   ├── commands/                     ← architect/, team/, shared/ slash commands
-│   ├── skills/                       ← kickoff, wrap
-│   ├── agents/                       ← generated agent files, incl. the built-in reviewers
-│   └── settings.json                 ← registers the deliver-gate hook
-├── .codex/
-│   └── agents/                       ← generated Codex agent files
-├── .agents/
-│   ├── research/                     ← research artifacts (/rad-research output)
-│   ├── architecture/                 ← architecture drafts (/rad-design draft → approved)
-│   ├── plans/                        ← plan artifacts (Gate 1)
-│   ├── logs/                         ← optional execution logs (nothing gates on them)
-│   ├── findings.jsonl                ← append-only review findings log (written by /rad-review)
-│   ├── findings/README.md            ← findings log schema and query reference
-│   ├── skills/                       ← generated skill copies for Codex
-│   ├── state/<feature>/events.jsonl  ← append-only event log, the gate authority (created at runtime)
-│   ├── epics/                        ← epic shaping stories (created at runtime)
-│   └── playbooks/                    ← pinned playbooks (created at runtime)
-├── ai/                               ← guardrail pack
-├── harness/                          ← `rad` CLI (harness/cli.js)
-└── scripts/                          ← helper scripts (platform detection, check-*, lint-*, PR
-                                         creation, …), plus lib/ and hooks/
-```
-
----
-
-## Docs
-
-| Doc | Read when |
-|-----|-----------|
-| `INSTALL.md` | Installing or uninstalling RAD |
-| `UPGRADE.md` | Upgrading an existing RAD project to the latest version |
-| `docs/how-it-works.md` | The whole process explained — model, lifecycle, guardrails |
-| `docs/harness-and-framework.md` | What RAD *is* — the harness core vs. the framework shell, grounded in code |
-| `docs/rad-cli.md` | The `rad` CLI — gates, deliver, agent adapters, worktree/budget/hook config |
-| `docs/rad-wave-contract.md` | The provider-neutral wave-execution contract adapters honor |
-| `docs/harness-state-store.md` | The deterministic event-log StateStore at the harness core |
-| `docs/framing-decisions.md` | How RAD positions itself on hooks, loops, context injection, and agent-to-agent orchestration |
-| `docs/references.md` | Annotated log of external sources reviewed against RAD, the takeaways, and issues they generated |
-| `docs/daily-workflow.md` | Getting started with the team workflow |
-| `docs/architect-guide.md` | Setting up and maintaining the architecture |
-| `docs/epic-decomposition.md` | When, why, and how to run the Gate-0 `/rad-epic-decompose` step |
-| `docs/plan-approval-guide.md` | How plan approval works and what to review |
-| `docs/wave-execution.md` | How /rad-deliver runs tasks in waves |
-| `docs/platform-support.md` | Git platform configuration and fallbacks |
-| `docs/onboarding.md` | Guide for new team members |
-| `docs/apply-to-existing.md` | Applying RAD to an existing project (2–3 weeks) |
-| `docs/maintaining-claude-md.md` | Maintaining AGENTS.md and CLAUDE.md: keeping conventions accurate over time |
-| `docs/acp-evaluation.md` | Why RAD speaks the Agent Client Protocol at the provider seam, and what it costs |
-| `docs/agent-hierarchy-audit.md` | Why each of the internal agents exists, tagged by the boundary it enforces |
-| `docs/agentic-factory-checks/` | The agentic-factory-checks audit: the checks, indexes and sources RAD was compared against |
-| `docs/configuration.md` | The `.rad/config.yml` schema, `rad config`, every `RAD_*` variable, and approval and branch rules |
-| `docs/evals.md` | How the scripted and live evals check that RAD's guards hold when an agent misbehaves |
-| `docs/invariants.md` | The invariant registry: every safety guarantee RAD claims and where it is enforced |
-| `docs/playbooks.md` | Pinned playbooks for recurring change shapes and the `--playbook` flag |
-| `docs/rad-decisions.md` | RAD's own rationale, testing standards and constraints, with pointers to the source of truth |
-| `docs/rad-tool-portability.md` | How RAD's Claude Code surface maps to Codex CLI via `rad generate` |
-| `docs/research/` | Outside comparisons and reading notes (WSD, Flue, Cosmos, CASE, harness engineering, 12-Factor Agents); background, not guidance |
-| `.agents/findings/README.md` | Findings log schema, record types, and jq query reference |
-
----
+The remaining files under `docs/` and `.agents/` are v1 records and are being removed.
 
 ## Credits
 
-- Dex Horthy — [Advanced Context Engineering](https://youtu.be/rmvDxxNubIg) and [12-Factor Agents](https://www.youtube.com/watch?v=8kMaTybvDUw)
-- Cole Medin — [PIV loop pattern](https://github.com/coleam00/habit-tracker)
-- GSD Framework — [wave execution model](https://github.com/gsd-build/get-shit-done)
-
----
+- Dex Horthy: [Advanced Context Engineering](https://youtu.be/rmvDxxNubIg) and [12-Factor Agents](https://www.youtube.com/watch?v=8kMaTybvDUw)
+- Freehand, arXiv 2612.02442: the source of v3's approach
 
 ## License
 
 RAD is open source under the [MIT License](./LICENSE). Use it, fork it, build on
-it — commercially or otherwise. The only requirement is that the copyright notice
+it, commercially or otherwise. The only requirement is that the copyright notice
 and license text travel with substantial copies.

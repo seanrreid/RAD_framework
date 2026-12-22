@@ -4,8 +4,6 @@ RAD v3 lives in this repository under `v3/`. To use it in another repository, in
 with `v3/bin/rad-install`. The copy is self-contained: it has no dependencies and finds its prompts and
 configuration relative to its own folder.
 
-> `INSTALL.md` and `install.sh` describe RAD v1. They are removed when v1 is deleted at switchover.
-
 ## Requirements
 
 - **Node** 18 or newer.
