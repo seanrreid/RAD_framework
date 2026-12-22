@@ -1,12 +1,11 @@
 // Path matchers for the spec lint (R5 size computation, R29 frozen coverage).
 
 /**
- * JS copy of RAD_SELF_PROTECTED_PATTERN from scripts/lib/plan-paths.sh. The shell
- * constant is literal and non-configurable; static.test.js drift-tests this copy
- * against it, so edit both together.
+ * Paths a spec may not touch at `small` size. The pattern is literal and non-configurable.
+ * The top-level v3/ is protected; harness/ and scripts/ stay until v1 is deleted.
  */
 export const SELF_PROTECTED_PATTERN =
-  String.raw`^harness/|^scripts/|^\.claude/|^\.codex/|^\.agents/skills/|^\.agents/state/|(^|/)gates\.ya?ml$|(^|/)matrix\.ya?ml$|^\.rad/`;
+  String.raw`^v3/|^harness/|^scripts/|^\.claude/|^\.codex/|^\.agents/skills/|^\.agents/state/|(^|/)gates\.ya?ml$|(^|/)matrix\.ya?ml$|^\.rad/`;
 
 const PROTECTED_RE = new RegExp(SELF_PROTECTED_PATTERN);
 

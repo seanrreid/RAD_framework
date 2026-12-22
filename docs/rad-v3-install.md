@@ -126,3 +126,15 @@ uncommitted changes. Everything it deletes stays in git history.
 
 Afterwards, check `.claude/settings.json` for other v1-era permissions (for example `Bash(scripts/*)`) and
 any docs that still mention v1 commands.
+
+## Review minutes
+
+Log how long a review took and compare RAD tickets with unmanaged ones:
+
+```
+.rad/v3/bin/rad-review-minutes log --ref PR-12 --arm rad --minutes 18 [--lines 80] [--rounds 2] [--note text]
+.rad/v3/bin/rad-review-minutes report
+```
+
+Rows go to `.rad/review-minutes.jsonl` under the current directory (override with `RAD_REVIEW_MINUTES_FILE`).
+`report` compares the arms' medians only once both have at least five rows. Invalid input exits 2 and writes nothing.

@@ -17,8 +17,8 @@ const SMALL_MAX_FILES = 5;
 const SIZES = ['small', 'normal'];
 
 /**
- * JS copy of RAD_HIGH_RISK_DEFAULT_PATTERN from scripts/lib/plan-paths.sh (v1's high-risk path
- * safety net), the fifth force-normal class for R5. static.test.js drift-tests it; edit both together.
+ * High-risk path safety net (auth, payments, secrets and similar), the fifth force-normal
+ * class for R5. A false positive only forces `normal` size.
  */
 export const HIGH_RISK_PATTERN =
   String.raw`(^|[/_.-])(o?auth(n|z|entication|enticate|orization|orize)?|payments?|billing|migrations?|secrets?|credentials?|tokens?)([/_.-]|[A-Z0-9]|$)`;

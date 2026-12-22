@@ -30,7 +30,7 @@ Frozen: v3/test/**
 Assumptions: none
 Credentials: none
 Budget: default   # absent or `default` means the size default (R13)
-# `v3/` is a working directory name, renamed at switchover. Protected paths (harness/, .rad/,
+# `v3/` is a working directory name, renamed at switchover. Protected paths (v3/, harness/, .rad/,
 # scripts/) are NOT edited until the switchover plan, which is its own approved spec.
 # `.claude/commands/rad.md` is hand-written and unmarked during the build (not a generated file, so
 # generated-drift ignores it); the switchover spec moves it to `.rad/skills/rad/SKILL.md` and regenerates.
